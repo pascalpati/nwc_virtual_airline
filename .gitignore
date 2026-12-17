@@ -14,22 +14,8 @@
 id_rsa*
 id_ed25519*
 
-# Deploy scripts with AWS credentials or a Cloudflare private key hardcoded.
-# Remove these lines once the scripts read secrets from .env instead.
-scripts/deploy/authorize_ec2_key.py
-scripts/deploy/check_ec2_health.py
-scripts/deploy/check_ssm_agent.py
-scripts/deploy/create_bootstrap_script.py
-scripts/deploy/create_ssh_key.py
-scripts/deploy/deploy_via_ssm.py
-scripts/deploy/ec2_deploy_flask.py
-scripts/deploy/enable_ssm_deployment.py
-scripts/deploy/fix_security_group_443.py
-scripts/deploy/fix_ssh_key.py
-scripts/deploy/get_instance_info.py
-scripts/deploy/recreate_ec2_instance.py
-scripts/deploy/update_security_group.py
-scripts/deploy/upload_cloudflare_certs.py
+# Cloudflare Origin CA certificate + private key used by upload_cloudflare_certs.py
+scripts/deploy/certs/
 
 # ---------------------------------------------------------------------------
 # AWS / deployment
