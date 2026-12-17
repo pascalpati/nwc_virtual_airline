@@ -1,0 +1,26 @@
+[Unit]
+Description=NWC Route Profitability Web Server
+After=network.target
+
+[Service]
+Type=notify
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/app
+Environment="PATH=/usr/local/bin:/usr/bin"
+Environment="PYTHONUNBUFFERED=1"
+ExecStart=/usr/bin/python3 -m gunicorn \
+    --workers 4 \
+    --bind 0.0.0.0:80 \
+    --timeout 30 \
+    --access-logfile /var/log/nwc-flask-access.log \
+    --error-logfile /var/log/nwc-flask-error.log \
+    web.app:app
+
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

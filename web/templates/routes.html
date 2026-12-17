@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NWC Routes Table</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, sans-serif;
+            background: #0f0f1e; 
+            color: #ddd;
+            padding: 20px;
+        }
+        h1 { margin-bottom: 20px; color: #fff; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #1a1a2e;
+            border: 1px solid #444;
+        }
+        th {
+            background: #2a2a3e;
+            padding: 12px;
+            text-align: left;
+            border-bottom: 2px solid #444;
+            font-weight: 600;
+            color: #fff;
+        }
+        td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #333;
+        }
+        tr:hover { background: #252535; }
+        
+        .viable { color: #4CAF50; font-weight: bold; }
+        .unviable { color: #FF5252; font-weight: bold; }
+        .marginal { color: #FFC107; font-weight: bold; }
+        
+        .stats {
+            margin-bottom: 20px;
+            padding: 12px;
+            background: #1a1a2e;
+            border-left: 4px solid #2196F3;
+        }
+    </style>
+</head>
+<body>
+    <h1>🚀 NWC All Routes Profitability</h1>
+    
+    <div class="stats">
+        <p>Total Routes: <b id="totalRoutes">—</b> | 
+           Viable: <b id="viableCount">—</b> | 
+           Unviable: <b id="unviableCount">—</b> | 
+           Avg Margin: <b id="avgMargin">—</b>%</p>
+    </div>
+    
+    <table id="routesTable">
+        <thead>
+            <tr>
+                <th>Route</th>
+                <th>Distance</th>
+                <th>Revenue</th>
+                <th>Operating Costs</th>
+                <th>Profit</th>
+                <th>Margin %</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody">
+            <tr><td colspan="7" style="text-align:center">Loading...</td></tr>
+        </tbody>
+    </table>
+
+    <script>
+        fetch('/api/routes')
+            .then(r => r.json())
+            .then(routes => {
+                const tbody = document.getElementById('tableBody');
+                tbody.innerHTML = '';
+                
+                let viable = 0, unviable = 0, totalMargin = 0;
+                
+                routes.forEach(r => {
+                    const margin = r.margin_pct !== null ? r.margin_pct.toFixed(1) : 'N/A';
+                    const statusClass = r.viable 
+                        ? (r.margin_pct >= 50 ? 'viable' : 'marginal')
+                        : 'unviable';
+                    const statusText = r.viable
+                        ? (r.margin_pct >= 50 ? '✅ EXCELLENT' : '✓ VIABLE')
+                        : '❌ UNVIABLE';
+                    
+                    if (r.viable) viable++; else unviable++;
+                    if (r.margin_pct !== null) totalMargin += r.margin_pct;
+                    
+                    tbody.innerHTML += `
+                        <tr>
+                            <td><b>${r.frm}→${r.to}</b></td>
+                            <td>${r.distance_nm.toFixed(0)} nm</td>
+                            <td>$${(r.revenue || 0).toLocaleString()}</td>
+                            <td>$${(r.total_opex || 0).toLocaleString()}</td>
+                            <td style="color:${r.profit >= 0 ? '#4CAF50' : '#FF5252'}">
+                                $${(r.profit || 0).toLocaleString()}
+                            </td>
+                            <td>${margin}%</td>
+                            <td class="${statusClass}">${statusText}</td>
+                        </tr>
+                    `;
+                });
+                
+                document.getElementById('totalRoutes').textContent = routes.length;
+                document.getElementById('viableCount').textContent = viable;
+                document.getElementById('unviableCount').textContent = unviable;
+                const avg = (totalMargin / routes.length).toFixed(1);
+                document.getElementById('avgMargin').textContent = avg;
+            })
+            .catch(err => {
+                document.getElementById('tableBody').innerHTML = 
+                    `<tr><td colspan="7" style="color:#FF5252">Error loading routes: ${err}</td></tr>`;
+            });
+    </script>
+</body>
+</html>

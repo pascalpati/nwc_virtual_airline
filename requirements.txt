@@ -1,0 +1,162 @@
+﻿# Virtual Airline Multi-Agent Workflow Orchestrator
+# Requirements & Architecture Document
+
+## Architecture Overview
+
+ORCHESTRATOR (Central Coordinator)
+- Flight Planning Agent
+- Crew Management Agent
+- Aircraft Maintenance Agent
+- Customer Service Agent
+All connected to KNOWLEDGE GRAPH (Neo4j / AWS Neptune)
+
+---
+
+## 1. Knowledge Graph Ontology
+
+### Node Types
+
+| Node Type | Properties | Description |
+|-----------|------------|-------------|
+| Airport | icao, iata, name, city, country, lat, lon, timezone, elevation | Airport locations |
+| Aircraft | registration, type, model, capacity, range_nm, status, hours_since_maintenance | Fleet aircraft |
+| Route | route_id, distance_nm, flight_time, frequency | Defined routes |
+| Flight | flight_number, date, departure_time, arrival_time, status | Scheduled flights |
+| CrewMember | employee_id, name, role, license, hours_flown, base_airport | Pilots, cabin crew |
+| Passenger | pax_id, name, loyalty_tier, preferences | Booked passengers |
+| MaintenanceEvent | event_id, type, scheduled_date, completed_date, status | Maintenance records |
+| Weather | timestamp, conditions, visibility, wind, ceiling | Weather at airports |
+
+### Edge Types (Relationships)
+
+| Relationship | From - To | Properties | Description |
+|--------------|-----------|------------|-------------|
+| CONNECTS | Airport - Airport | distance_nm, bearing | Physical connection |
+| OPERATES | Route - Airport (x2) | role (origin/destination) | Route endpoints |
+| ASSIGNED_TO | Aircraft - Flight | assignment_date | Aircraft assignment |
+| CREWED_BY | Flight - CrewMember | role, duty_start, duty_end | Crew assignments |
+| BOOKED_ON | Passenger - Flight | seat, class, booking_ref | Passenger bookings |
+| BASED_AT | Aircraft - Airport | hangar | Aircraft home base |
+| QUALIFIED_ON | CrewMember - Aircraft | certification_date, expiry | Type ratings |
+| REQUIRES_MAINTENANCE | Aircraft - MaintenanceEvent | priority | Maintenance needs |
+| HAS_WEATHER | Airport - Weather | valid_from, valid_to | Current weather |
+
+---
+
+## 2. Virtual Airline Components
+
+### Sample Airports (Hub & Spoke)
+
+| ICAO | IATA | City | Role |
+|------|------|------|------|
+| EGLL | LHR | London Heathrow | Primary Hub |
+| LFPG | CDG | Paris Charles de Gaulle | Secondary Hub |
+| KJFK | JFK | New York JFK | Long-haul destination |
+| LEMD | MAD | Madrid Barajas | European spoke |
+| EHAM | AMS | Amsterdam Schiphol | European spoke |
+| EDDF | FRA | Frankfurt | European spoke |
+
+### Sample Fleet
+
+| Registration | Type | Model | Capacity | Range | Status |
+|--------------|------|-------|----------|-------|--------|
+| G-VAIR001 | Wide-body | A350-900 | 300 | 8,100 nm | Active |
+| G-VAIR002 | Wide-body | A350-900 | 300 | 8,100 nm | Active |
+| G-VAIR003 | Narrow-body | A320neo | 180 | 3,500 nm | Active |
+| G-VAIR004 | Narrow-body | A320neo | 180 | 3,500 nm | Maintenance |
+
+### Sample Routes
+
+| Route | Origin | Destination | Distance | Aircraft Type |
+|-------|--------|-------------|----------|---------------|
+| VA101 | LHR | JFK | 3,450 nm | A350-900 |
+| VA201 | LHR | CDG | 190 nm | A320neo |
+| VA301 | LHR | MAD | 770 nm | A320neo |
+
+---
+
+## 3. Agent Roles
+
+| Agent | Responsibilities | Triggers | Outputs |
+|-------|-----------------|----------|---------|
+| Orchestrator Agent | Coordinates all agents, resolves conflicts | User requests, alerts | Task assignments |
+| Flight Planning Agent | Creates schedules, optimizes routes | New routes, delays | Flight schedules |
+| Crew Management Agent | Assigns crew, tracks duty hours | New flights, sick calls | Crew rosters |
+| Aircraft Maintenance Agent | Schedules maintenance, tracks health | Flight hours, defects | Maintenance schedules |
+| Customer Service Agent | Handles bookings, rebookings | Customer inquiries | Booking confirmations |
+| Weather Intelligence Agent | Monitors weather, predicts impacts | Weather updates | Weather alerts |
+| Finance Agent | Tracks costs, revenue | Flight completions | Cost reports |
+
+---
+
+## 4. Tools & LLMs
+
+### LLM Selection by Task
+
+| Task Type | Recommended LLM | Reasoning |
+|-----------|-----------------|-----------|
+| Orchestration | Claude 3.5 Sonnet / GPT-4o | Complex reasoning |
+| Simple Queries | Claude 3 Haiku / GPT-4o-mini | Fast, cheap |
+| Structured Output | Any with JSON mode | Scheduling |
+| Customer Interaction | Claude 3.5 Sonnet | Natural responses |
+
+### Tools Required
+
+| Tool | Purpose | Implementation |
+|------|---------|----------------|
+| Knowledge Graph Client | CRUD on graph | Neo4j driver / Boto3 |
+| Cypher/Gremlin Generator | NL to queries | LLM with few-shot |
+| Flight Calculator | Distance, time, fuel | Python library |
+| Weather API | Real-time weather | OpenWeatherMap |
+| Calendar/Scheduler | Time-based triggers | APScheduler |
+| Notification System | Alerts, emails | AWS SNS/SES |
+
+---
+
+## 5. Free Tier Cloud Architecture (AWS)
+
+### AWS Free Tier Components
+
+| Service | Free Tier Limit | Use Case |
+|---------|-----------------|----------|
+| AWS Lambda | 1M requests/month | Agent execution |
+| DynamoDB | 25 GB storage | Session state |
+| S3 | 5 GB storage | Logs, exports |
+| SNS | 1M publishes | Notifications |
+| SES | 62,000 emails/month | Customer emails |
+| API Gateway | 1M calls/month | REST API |
+
+### Knowledge Graph Options
+
+| Option | Cost | Pros | Cons |
+|--------|------|------|------|
+| Neo4j AuraDB Free | Free (50K nodes) | Managed, Cypher | Limited size |
+| Local Neo4j on EC2 | ~ (t2.micro) | Full control | Management |
+| AWS Neptune | ~.10/hr | Managed, scales | Not free |
+
+### LLM API Costs
+
+| Provider | Model | Input Cost | Output Cost |
+|----------|-------|------------|-------------|
+| Anthropic | Claude 3 Haiku | .25/M tokens | .25/M tokens |
+| Anthropic | Claude 3.5 Sonnet | /M tokens | /M tokens |
+| OpenAI | GPT-4o-mini | .15/M tokens | .60/M tokens |
+| Google | Gemini 1.5 Flash | Free tier | Free tier |
+
+---
+
+## 6. Project Structure
+
+my_virtual_airline/
+├── README.md
+├── requirements.txt
+├── serverless.yml
+├── src/
+│   ├── agents/
+│   ├── knowledge_graph/
+│   ├── tools/
+│   ├── llm/
+│   └── api/
+├── data/
+├── tests/
+└── scripts/

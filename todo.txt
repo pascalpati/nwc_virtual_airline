@@ -1,0 +1,354 @@
+================================================================================
+  VIRTUAL AIRLINE MULTI-AGENT WORKFLOW ORCHESTRATOR — TODO LIST
+  Generated: 2026-04-18
+  Instructions: Mark tasks [ ] = pending, [x] = complete, [/] = in progress
+================================================================================
+
+================================================================================
+  RECOMMENDED EXECUTION ORDER (9 Phases)
+================================================================================
+
+  PHASE 1 — FOUNDATION           [Sequential — must be done first]
+    → TASK 1: Project Setup & Configuration
+      Reason: Everything else depends on deps, env vars, and project skeleton.
+
+  PHASE 2 — CORE SERVICES        [Parallel — all 3 can run simultaneously]
+    → TASK 2: Knowledge Graph Setup
+      Reason: Schema and client must exist before any data or tools are built.
+    → TASK 4: LLM Integration Layer
+      Reason: LLM client is needed by MCP tools and agents; independent of graph.
+    → TASK 8: AWS Infrastructure
+      Reason: Provision DynamoDB/S3/SNS/SES early so services are ready when
+              tools need them; does not depend on graph or LLM code.
+
+  PHASE 3 — DATA POPULATION      [Sequential — needs Task 2 complete]
+    → TASK 3: Data Seeding
+      Reason: Seed JSON files and seed script require the graph schema and
+              client (Task 2) to be in place before data can be loaded.
+
+  PHASE 4 — TOOLS LAYER          [Sequential — needs Tasks 2 + 8 complete]
+    → TASK 5: Tools Implementation
+      Reason: flight_calculator needs nothing external; weather_api needs the
+              graph client (Task 2); notification.py needs SNS/SES (Task 8).
+
+  PHASE 5 — MCP SERVER           [Sequential — needs Tasks 3 + 4 + 5 complete]
+    → TASK 11: MCP Server
+      Reason: MCP tools wrap the graph client (Task 2), LLM utilities (Task 4),
+              and all tools (Task 5). Seeded data (Task 3) is needed to test
+              tools end-to-end during development of the MCP server.
+
+  PHASE 6 — AGENTS               [Parallel per agent — needs Task 11 complete]
+    → TASK 6: Agent Development
+      Reason: Agents are thin MCP clients; they require the MCP server (Task 11)
+              and LLM client (Task 4). Each of the 7 agents can be built in
+              parallel by different developers once base_agent.py is done.
+
+  PHASE 7 — REST API             [Parallel per route — needs Task 6 complete]
+    → TASK 7: REST API
+      Reason: API routes are thin wrappers around agents; agents must exist
+              first. Individual route files can be built in parallel.
+
+  PHASE 8 — TESTING              [Incremental throughout; final run after Task 7]
+    → TASK 9: Testing
+      Reason: Write unit tests alongside each component as it is built.
+              Full integration test suite runs after the API is complete.
+              test_mcp_tools.py (Task 11.11) written alongside Task 11.
+
+  PHASE 9 — DEPLOYMENT           [Sequential — do last, all tasks must be done]
+    → TASK 10: Deployment & Validation
+      Reason: Seed graph, run full test suite, deploy to AWS, smoke test
+              endpoints, monitor CloudWatch. Nothing deploys until tests pass.
+
+  KEY DEPENDENCY CHAIN (critical path):
+    Task 1 → Task 2 → Task 3 ─┐
+    Task 1 → Task 4           ├──→ Task 11 → Task 6 → Task 7 → Task 9 → Task 10
+    Task 1 → Task 8 → Task 5 ─┘
+
+================================================================================
+
+--------------------------------------------------------------------------------
+TASK 1 — PROJECT SETUP & CONFIGURATION                              [ ] PENDING
+--------------------------------------------------------------------------------
+  1.1  [ ] Create requirements.txt (Python deps: neo4j, boto3, anthropic,
+            openai, apscheduler, requests, fastapi, uvicorn, pydantic, pytest,
+            mcp[cli], fastmcp)  ← MCP server + CLI tools added
+  1.2  [ ] Create .env.example with all required env vars:
+            NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD,
+            ANTHROPIC_API_KEY, OPENAI_API_KEY,
+            AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION,
+            OPENWEATHERMAP_API_KEY, SES_SENDER_EMAIL
+  1.3  [ ] Create serverless.yml for AWS Lambda + API Gateway deployment
+  1.4  [ ] Create README.md with setup instructions and architecture overview
+  1.5  [ ] Add .gitignore (exclude .env, __pycache__, *.pyc, .venv)
+
+--------------------------------------------------------------------------------
+TASK 2 — KNOWLEDGE GRAPH SETUP (src/knowledge_graph/)              [ ] PENDING
+--------------------------------------------------------------------------------
+  2.1  [ ] Create graph_client.py — Neo4j driver wrapper with connect(),
+            run_query(), close() methods
+  2.2  [ ] Create schema.py — Define all 8 node types with properties:
+            Airport, Aircraft, Route, Flight, CrewMember,
+            Passenger, MaintenanceEvent, Weather
+  2.3  [ ] Create relationships.py — Define all 9 edge/relationship types:
+            CONNECTS, OPERATES, ASSIGNED_TO, CREWED_BY, BOOKED_ON,
+            BASED_AT, QUALIFIED_ON, REQUIRES_MAINTENANCE, HAS_WEATHER
+  2.4  [ ] Create constraints.py — Apply Neo4j uniqueness constraints and
+            indexes for fast lookups (icao, registration, flight_number, etc.)
+  2.5  [ ] Create cypher_generator.py — LLM-powered natural language to
+            Cypher query translator using few-shot prompting
+
+--------------------------------------------------------------------------------
+TASK 3 — DATA SEEDING (data/ + scripts/)                           [ ] PENDING
+--------------------------------------------------------------------------------
+  3.1  [ ] Create data/airports.json — Seed 6 airports:
+            EGLL(LHR), LFPG(CDG), KJFK(JFK), LEMD(MAD), EHAM(AMS), EDDF(FRA)
+  3.2  [ ] Create data/fleet.json — Seed 4 aircraft:
+            G-VAIR001, G-VAIR002 (A350-900), G-VAIR003, G-VAIR004 (A320neo)
+  3.3  [ ] Create data/routes.json — Seed 3 routes:
+            VA101 (LHR-JFK), VA201 (LHR-CDG), VA301 (LHR-MAD)
+  3.4  [ ] Create data/crew.json — Seed pilot and cabin crew members
+            with roles, licenses, base airports, flight hours
+  3.5  [ ] Create data/passengers.json — Seed sample passengers with
+            loyalty tiers and preferences
+  3.6  [ ] Create scripts/seed_graph.py — Script to load all data files
+            into the Neo4j knowledge graph using graph_client
+
+--------------------------------------------------------------------------------
+TASK 4 — LLM INTEGRATION LAYER (src/llm/)                         [ ] PENDING
+--------------------------------------------------------------------------------
+  4.1  [ ] Create llm_client.py — Unified LLM client supporting:
+            Anthropic (Claude 3.5 Sonnet, Claude 3 Haiku) and
+            OpenAI (GPT-4o, GPT-4o-mini) with model routing
+  4.2  [ ] Create prompt_templates.py — Reusable prompt templates for
+            orchestration, scheduling, customer service, and JSON output
+  4.3  [ ] Create response_parser.py — Parse and validate structured JSON
+            responses from LLM calls using Pydantic models
+
+--------------------------------------------------------------------------------
+TASK 5 — TOOLS IMPLEMENTATION (src/tools/)                         [ ] PENDING
+--------------------------------------------------------------------------------
+  5.1  [ ] Create simbrief_client.py — SimBrief (Navigraph) API wrapper:
+            - generate_ofp(orig, dest, aircraft_type, date, pax, reg) → XML
+              POST to SimBrief API v1 with all dispatch parameters
+            - fetch_ofp(static_id) → dict
+              GET https://www.simbrief.com/api/xml.fetcher.php
+              Returns: route, fuel, flight_time, alternates, SIDs/STARs
+            - parse_ofp_xml(xml_str) → dict  (structured OFP data)
+            API Key: request via https://www.simbrief.com/home/?page=support
+            Env var: SIMBRIEF_API_KEY, SIMBRIEF_USER_ID
+
+  5.2  [ ] Create newsky_client.py — NewSky Airline Manager API wrapper:
+            - get_fleet() → list[dict]        scope: fleet
+            - get_routes() → list[dict]       scope: schedules
+            - get_schedules() → list[dict]    scope: schedules
+            - get_flights() → list[dict]      scope: flights
+            - get_airports() → list[dict]     scope: airports
+            - sync_to_graph(graph_client)     pull all above → Neo4j upsert
+            API Key: user already has one (NewSky Airline Management → General)
+            Env vars: NEWSKY_API_KEY, NEWSKY_AIRLINE_ID, NEWSKY_API_BASE_URL
+
+  5.3  [ ] Create weather_api.py — Dual weather source:
+            - Primary: AVWX API (aviation METAR/TAF by ICAO)
+              GET https://avwx.rest/api/metar/{icao}
+              Env var: AVWX_API_KEY
+            - Fallback: OpenWeatherMap (if AVWX unavailable)
+              Env var: OPENWEATHERMAP_API_KEY
+            - Returns normalised dict: visibility_km, wind_kt, ceiling_ft
+
+  5.4  [ ] Create scheduler.py — APScheduler setup for time-based triggers:
+            weather polling, NewSky sync, maintenance checks, duty hour resets
+
+  5.5  [ ] Create notification.py — AWS SNS (internal alerts) and
+            AWS SES (customer emails) wrappers for notifications
+
+  5.6  [ ] Create src/config/secrets.py — ✅ DONE
+            Unified secrets loader: .env (dev) / SSM (staging) / Secrets
+            Manager (prod). Singleton pattern, frozen dataclass.
+
+--------------------------------------------------------------------------------
+TASK 6 — AGENT DEVELOPMENT (src/agents/)                          [ ] PENDING
+--------------------------------------------------------------------------------
+  6.1  [ ] Create base_agent.py — Abstract base class with:
+            run(), log(), call_llm(), query_graph(), notify() methods
+  6.2  [ ] Create orchestrator_agent.py — Central coordinator:
+            routes user requests to specialist agents, resolves conflicts,
+            aggregates responses; uses Claude 3.5 Sonnet
+  6.3  [ ] Create flight_planning_agent.py — Creates flight schedules,
+            optimizes routes, handles delays and reroutings
+  6.4  [ ] Create crew_management_agent.py — Assigns crew to flights,
+            tracks duty hours, handles sick-call replacements,
+            validates type ratings via QUALIFIED_ON relationships
+  6.5  [ ] Create maintenance_agent.py — Tracks aircraft health via
+            hours_since_maintenance, schedules maintenance events,
+            flags grounded aircraft, updates REQUIRES_MAINTENANCE edges
+  6.6  [ ] Create customer_service_agent.py — Handles bookings,
+            rebookings, seat assignments, sends booking confirmations via SES
+  6.7  [ ] Create weather_agent.py — Monitors weather at all airports,
+            generates alerts for low visibility/wind, triggers rerouting
+  6.8  [ ] Create finance_agent.py — Tracks revenue per flight,
+            calculates operational costs, generates cost reports to S3
+
+--------------------------------------------------------------------------------
+TASK 7 — REST API (src/api/)                                       [ ] PENDING
+--------------------------------------------------------------------------------
+  7.1  [ ] Create app.py — FastAPI application entry point
+  7.2  [ ] Create routes/flights.py — Endpoints: GET /flights,
+            POST /flights, GET /flights/{id}, PATCH /flights/{id}/status
+  7.3  [ ] Create routes/crew.py — Endpoints: GET /crew,
+            POST /crew/assign, GET /crew/{id}/schedule
+  7.4  [ ] Create routes/maintenance.py — Endpoints: GET /maintenance,
+            POST /maintenance/schedule, PATCH /maintenance/{id}/complete
+  7.5  [ ] Create routes/bookings.py — Endpoints: POST /bookings,
+            GET /bookings/{ref}, DELETE /bookings/{ref} (cancel)
+  7.6  [ ] Create routes/weather.py — Endpoint: GET /weather/{icao}
+  7.7  [ ] Create routes/orchestrator.py — Endpoint: POST /ask (natural
+            language query routed to orchestrator agent)
+
+--------------------------------------------------------------------------------
+TASK 8 — AWS CLOUD INFRASTRUCTURE                                  [ ] PENDING
+--------------------------------------------------------------------------------
+  8.1  [ ] Configure AWS Lambda — Deploy each agent as a Lambda function
+            via serverless.yml; set memory/timeout per agent type
+  8.2  [ ] Configure DynamoDB — Table for session state and conversation
+            history (partition key: session_id, sort key: timestamp)
+  8.3  [ ] Configure S3 — Buckets for: flight logs, finance reports,
+            exported schedules
+  8.4  [ ] Configure SNS — Topics for: maintenance alerts, weather alerts,
+            crew notifications
+  8.5  [ ] Configure SES — Verify sender domain; set up email templates
+            for booking confirmations and alerts
+  8.6  [ ] Configure API Gateway — Link to FastAPI via Lambda proxy
+            integration; set up usage plans and API keys
+
+--------------------------------------------------------------------------------
+TASK 9 — TESTING (tests/)                                          [ ] PENDING
+--------------------------------------------------------------------------------
+  9.1  [ ] Create tests/test_graph_client.py — Unit tests for Neo4j
+            CRUD operations and query execution
+  9.2  [ ] Create tests/test_flight_calculator.py — Tests for distance,
+            time, and fuel calculations
+  9.3  [ ] Create tests/test_agents.py — Unit tests for each agent using
+            mocked LLM and graph responses
+  9.4  [ ] Create tests/test_api.py — Integration tests for all REST API
+            endpoints using FastAPI TestClient
+  9.5  [ ] Create tests/test_weather_api.py — Tests for weather fetch
+            and graph update logic with mocked HTTP responses
+
+--------------------------------------------------------------------------------
+TASK 10 — DEPLOYMENT & VALIDATION                                  [ ] PENDING
+--------------------------------------------------------------------------------
+  10.1 [ ] Run scripts/seed_graph.py to populate Neo4j with sample data
+  10.2 [ ] Run full test suite: pytest tests/ -v
+  10.3 [ ] Deploy to AWS: serverless deploy
+  10.4 [ ] Validate all API endpoints via Postman or curl smoke tests
+  10.5 [ ] Monitor Lambda logs in CloudWatch for first 24 hours
+  10.6 [ ] Document API endpoints and update README.md
+
+--------------------------------------------------------------------------------
+TASK 11 — MCP SERVER (src/mcp/)                                    [ ] PENDING
+--------------------------------------------------------------------------------
+  NOTE: MCP (Model Context Protocol) is the standardised interface that lets
+  Claude and all agents discover and call tools without custom glue code.
+  One central FastMCP server exposes all airline tools grouped by domain.
+  Transport: stdio (local dev / Lambda) or SSE (cloud streaming endpoints).
+
+  11.1 [ ] Create src/mcp/__init__.py
+
+  11.2 [ ] Create src/mcp/server.py — FastMCP server entry point:
+            - Initialise FastMCP("VirtualAirlineMCP")
+            - Import and register all tool modules
+            - Support both stdio and SSE transports
+            - Run: mcp dev src/mcp/server.py (dev inspector)
+
+  11.3 [ ] Create src/mcp/tools/graph_tools.py — Knowledge Graph tools:
+            - query_graph(cypher: str) -> list
+                Run raw Cypher query; returns list of result dicts
+            - get_flight(flight_number: str) -> dict
+                Fetch full Flight node + relationships
+            - get_aircraft(registration: str) -> dict
+                Fetch Aircraft node + current status
+            - get_airport(icao: str) -> dict
+                Fetch Airport node with weather relationship
+            - get_crew_member(employee_id: str) -> dict
+                Fetch CrewMember + QUALIFIED_ON aircraft types
+            - create_flight(details: dict) -> dict
+                Create Flight node + OPERATES/ASSIGNED_TO edges
+            - update_flight_status(flight_number: str, status: str) -> dict
+                Patch Flight.status; trigger downstream agent alerts
+            - assign_crew_to_flight(flight_number: str,
+                employee_id: str, role: str) -> dict
+                Create CREWED_BY edge with duty_start/duty_end
+            - create_booking(pax_id: str, flight_number: str,
+                seat: str, class_: str) -> dict
+                Create BOOKED_ON edge; return booking_ref
+            - cancel_booking(booking_ref: str) -> bool
+                Remove BOOKED_ON edge; trigger refund notification
+
+  11.4 [ ] Create src/mcp/tools/flight_ops_tools.py — Flight Ops tools:
+            - calculate_distance(origin_icao: str,
+                destination_icao: str) -> float
+                Great-circle distance in nautical miles
+            - calculate_flight_time(distance_nm: float,
+                aircraft_type: str) -> float
+                Estimated hours based on cruise speed lookup
+            - get_available_crew(flight_date: str,
+                role: str, base_airport: str) -> list
+                Query graph for crew not on duty that day + correct rating
+            - check_duty_hours(employee_id: str) -> dict
+                Return hours_flown this month vs regulatory cap (900h/yr)
+
+  11.5 [ ] Create src/mcp/tools/weather_tools.py — Weather tools:
+            - get_airport_weather(icao: str) -> dict
+                Fetch from OpenWeatherMap; upsert HAS_WEATHER edge in graph
+            - check_weather_impact(icao: str) -> dict
+                Return severity level (OK / CAUTION / CRITICAL) and reason
+                based on visibility, wind speed, ceiling thresholds
+
+  11.6 [ ] Create src/mcp/tools/maintenance_tools.py — Maintenance tools:
+            - create_maintenance_event(registration: str,
+                event: dict) -> dict
+                Create MaintenanceEvent node + REQUIRES_MAINTENANCE edge
+            - update_maintenance_status(event_id: str,
+                status: str, completed_date: str) -> dict
+                Patch event; if complete reset hours_since_maintenance = 0
+            - get_due_maintenance(threshold_hours: int = 100) -> list
+                Return all aircraft where hours_since_maintenance >= threshold
+
+  11.7 [ ] Create src/mcp/tools/notification_tools.py — Notification tools:
+            - send_crew_alert(employee_id: str, message: str) -> bool
+                Publish to AWS SNS crew-alerts topic
+            - send_customer_email(pax_id: str,
+                template: str, data: dict) -> bool
+                Send via AWS SES; templates: booking_confirm, rebook, cancel
+            - publish_maintenance_alert(registration: str,
+                event_id: str, priority: str) -> bool
+                Publish to AWS SNS maintenance-alerts topic
+
+  11.8 [ ] Create src/mcp/tools/finance_tools.py — Finance tools:
+            - get_flight_revenue(flight_number: str) -> dict
+                Sum BOOKED_ON passenger fares from graph by class
+            - log_operational_cost(flight_number: str,
+                cost_type: str, amount: float) -> bool
+                Write cost record to DynamoDB costs table
+            - get_cost_report(date_from: str, date_to: str) -> dict
+                Aggregate costs from DynamoDB; write summary JSON to S3
+
+  11.9 [ ] Update src/agents/base_agent.py — Replace direct tool imports
+            with MCP client session; agents call tools via:
+            async with mcp.ClientSession(transport) as session:
+                result = await session.call_tool("tool_name", args)
+
+  11.10 [ ] Add MCP dev tooling:
+            - mcp dev src/mcp/server.py   → launch MCP Inspector (browser UI)
+            - mcp install src/mcp/server.py --name "VirtualAirline"
+              → register with Claude Desktop for local testing
+            - Add SSE endpoint for cloud/Lambda transport
+
+  11.11 [ ] Create tests/test_mcp_tools.py — Unit tests for all MCP tools
+            using mocked Neo4j, AWS, and HTTP responses
+
+================================================================================
+  PROGRESS SUMMARY
+  Total Tasks: 62  |  Complete: 0  |  In Progress: 0  |  Pending: 62
+  Last Updated: 2026-04-18
+================================================================================

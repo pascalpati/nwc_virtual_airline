@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NWC Route Profitability Map</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.3/dist/leaflet.css"/>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div id="header">
+        <h1>🌍 NWC Route Profitability Map</h1>
+        <div id="filters">
+            <label>Min Margin %: 
+                <input type="range" id="marginFilter" min="-50" max="100" value="0" step="5">
+                <span id="marginValue">0%</span>
+            </label>
+            <label>
+                <input type="checkbox" id="viableOnly"> Show viable routes only
+            </label>
+            <button id="refreshBtn">🔄 Refresh</button>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="legend">
+        <div class="legend-title">Route Viability</div>
+        <div class="legend-item">
+            <span class="legend-color" style="background:#00CC00"></span>
+            <span>Excellent (≥50% margin)</span>
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background:#FFCC00"></span>
+            <span>Viable (0-50% margin)</span>
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background:#FF3333"></span>
+            <span>Unviable (&lt;0% loss)</span>
+        </div>
+        <hr>
+        <div style="font-size:11px; color:#999;">
+            Click routes for details<br>
+            Updates every 30 seconds
+        </div>
+    </div>
+
+    <div id="routeDetail" class="popup">
+        <div class="popup-close" onclick="closeDetail()">✕</div>
+        <div id="routeContent"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.3/dist/leaflet.js"></script>
+    <script src="/static/js/map.js"></script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# Secrets — NEVER commit
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# Private keys and certificates, anywhere in the tree
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+
+# Deploy scripts with AWS credentials or a Cloudflare private key hardcoded.
+# Remove these lines once the scripts read secrets from .env instead.
+scripts/deploy/authorize_ec2_key.py
+scripts/deploy/check_ec2_health.py
+scripts/deploy/check_ssm_agent.py
+scripts/deploy/create_bootstrap_script.py
+scripts/deploy/create_ssh_key.py
+scripts/deploy/deploy_via_ssm.py
+scripts/deploy/ec2_deploy_flask.py
+scripts/deploy/enable_ssm_deployment.py
+scripts/deploy/fix_security_group_443.py
+scripts/deploy/fix_ssh_key.py
+scripts/deploy/get_instance_info.py
+scripts/deploy/recreate_ec2_instance.py
+scripts/deploy/update_security_group.py
+scripts/deploy/upload_cloudflare_certs.py
+
+# ---------------------------------------------------------------------------
+# AWS / deployment
+# ---------------------------------------------------------------------------
+.serverless/
+scripts/deploy/ec2_config.json
+scripts/deploy/.env.ec2.tmp
+*_INSTANCE_INFO.txt
+
+# ---------------------------------------------------------------------------
+# Files marked for deletion, build output, archives
+# ---------------------------------------------------------------------------
+DELETE_*
+*.tar.gz
+*.zip
+*.bak
+
+# Throwaway scripts
+scripts/_tmp_*
+
+# Third-party reference documents
+*.pdf
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# ---------------------------------------------------------------------------
+# IDE / OS / tooling
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+.claude/settings.local.json
+Thumbs.db
+.DS_Store
