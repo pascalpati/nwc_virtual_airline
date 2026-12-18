@@ -23,6 +23,8 @@ from src.knowledge_graph.graph_client import GraphClient
 from src.knowledge_graph.schema import DecisionLogNode, Labels
 from src.llm import LLMClient, LLMModel
 from src.mcp.client import MCPToolClient
+from src.tools.payload_range import route_capability
+from src.tools.contracts import contract_by_id, contract_flight_revenue
 from src.tools.flight_calculator import (
     haversine_nm, estimate_fuel_cost, net_profit, calculate_total_profit, max_payload_kg,
     calculate_revenue,
@@ -67,7 +69,7 @@ def _build_station_prompt(
     for ac in aircraft:
         lines.append(
             f"  {ac['name']} ({ac['airframe']}): "
-            f"range {ac['range_nm']}nm  capacity {ac['max_kg']}kg  "
+            f"max-payload range {ac['range_nm']}nm  capacity {ac['max_kg']}kg  "
             f"burn {ac.get('fuel_burn_kg_hr', '?')}kg/hr"
         )
 
@@ -86,6 +88,8 @@ def _build_station_prompt(
         d_cc = d_ap.get("country_code")
 
         def _live_revenue(j: dict) -> float:
+            if j.get("contract_id"):        # priced per aircraft below
+                return float(j.get("revenue_usd") or 0)
             return calculate_revenue(
                 weight_kg    = j.get("weight_kg") or 0,
                 distance_nm  = nm,
@@ -97,6 +101,8 @@ def _build_station_prompt(
             )
 
         total_revenue = sum(_live_revenue(j) for j in dest_jobs)
+        contract_jobs = [j for j in dest_jobs if j.get("contract_id")]
+        perkg_revenue = sum(_live_revenue(j) for j in dest_jobs if not j.get("contract_id"))
 
         lines.append(
             f"\n  → {dest_icao}  {nm:.0f}nm  "
@@ -104,9 +110,14 @@ def _build_station_prompt(
         )
         for j in dest_jobs:
             rev = _live_revenue(j)
+            tag = ""
+            if j.get("contract_id"):
+                c = contract_by_id(j["contract_id"])
+                tag = (f"  CONTRACT {j['contract_id']} ({c['customer'] if c else '?'})"
+                       f" — {j.get('description') or ''}; paid per block hour, revenue varies by aircraft")
             lines.append(
                 f"    job_id:{j['job_id']}  {j['cargo_type']}  "
-                f"{j.get('weight_kg', 0):.0f}kg  ${rev:.0f}"
+                f"{j.get('weight_kg', 0):.0f}kg  ${rev:.0f}{tag}"
             )
 
         # Per-aircraft profitability analysis for this route
@@ -116,11 +127,21 @@ def _build_station_prompt(
                 burn = ac.get("fuel_burn_kg_hr")
                 if not burn or not ac.get("range_nm"):
                     continue
-                if ac["range_nm"] < nm:
+                cap = route_capability({**ac, "airframe_icao": ac["airframe"]}, nm, o_ap, d_ap)
+                if cap["status"] == "out_of_range":
+                    lines.append(f"      {ac['name']}: OUT OF RANGE (beyond ferry range)")
+                    continue
+                if cap["status"] == "uneconomic":
                     lines.append(
-                        f"      {ac['name']}: OUT OF RANGE ({ac['range_nm']}nm < {nm:.0f}nm)"
+                        f"      {ac['name']}: NOT VIABLE — beyond {ac['range_nm']}nm max-payload range, "
+                        f"only {cap['max_payload_kg']:,}kg possible (break-even {cap.get('breakeven_kg')}kg)"
                     )
                     continue
+                limited = ""
+                if cap.get("airport_limited"):
+                    limited = f"  [PAYLOAD-LIMITED: {cap['airport_limited']} limit]"
+                elif cap["status"] == "payload_limited":
+                    limited = f"  [PAYLOAD-LIMITED beyond {ac['range_nm']}nm]"
                 route_max = max_payload_kg(
                     distance_nm     = nm,
                     airframe_icao   = ac["airframe"],
@@ -130,42 +151,88 @@ def _build_station_prompt(
                     oew_kg          = ac.get("oew_kg"),
                     mzfw_kg         = ac.get("mzfw_kg"),
                     fallback_max_kg = ac.get("max_kg"),
+                    range_nm        = ac.get("range_nm"),
+                    fuel_capacity_kg= ac.get("fuel_capacity_kg"),
+                    origin_airport  = o_ap,
+                    dest_airport    = d_ap,
                 )
                 # Use airport-specific fuel price if available
                 departure_fuel_price = o_ap.get("fuel_price_usd_per_kg")
                 fuel_cost = estimate_fuel_cost(nm, burn, ac["airframe"], departure_fuel_price)
 
+                # Contract loads are re-priced for this aircraft (block-hour basis)
+                ac_revenue = perkg_revenue
+                for j in contract_jobs:
+                    c = contract_by_id(j["contract_id"])
+                    if c and ac.get("newsky_code") in c["aircraft_types"]:
+                        ac_revenue += contract_flight_revenue(
+                            c, nm, burn, ac["airframe"], o_ap, d_ap,
+                            min(j.get("weight_kg") or 0, route_max))
+
                 # Calculate realistic profit with ALL operating costs
                 profit_usd, costs = calculate_total_profit(
-                    total_revenue, nm, burn, ac["airframe"], departure_fuel_price,
+                    ac_revenue, nm, burn, ac["airframe"], departure_fuel_price,
                     origin_airport=o_ap,
                     dest_airport=d_ap,
+                    payload_kg=min(total_kg, route_max),
                 )
                 profit_pnm = round(profit_usd / nm, 2) if nm > 0 else 0.0
 
-                # Verdict based on realistic profitability
-                verdict = "✓ PROFITABLE" if profit_usd >= 0 else "✗ LOSS — DO NOT SCHEDULE"
+                # Verdict.  A loss-making leg is still worth flying when it is a
+                # BACKHAUL: the aircraft is away from its home base, the leg
+                # takes it closer to home, and carrying this cargo loses less
+                # than flying the same leg empty (which it must do anyway).
+                if contract_jobs and cap["status"] == "contract":
+                    verdict = f"✓ CONTRACT — fly it (contract margin ${profit_usd:+,.0f})"
+                elif profit_usd >= 0:
+                    verdict = "✓ PROFITABLE"
+                else:
+                    _, empty = calculate_total_profit(
+                        0, nm, burn, ac["airframe"], departure_fuel_price,
+                        origin_airport=o_ap, dest_airport=d_ap, payload_kg=0,
+                    )
+                    empty_loss = empty["total"] if isinstance(empty, dict) else 0.0
+                    home = ap_map.get(ac.get("home_base_icao") or "")
+                    toward_home = bool(home) and station != home["icao"] and (
+                        dest_icao == home["icao"]
+                        or haversine_nm(d_ap["lat"], d_ap["lon"], home["lat"], home["lon"])
+                        < haversine_nm(o_ap["lat"], o_ap["lon"], home["lat"], home["lon"]))
+                    if toward_home and -profit_usd < empty_loss:
+                        verdict = (f"✓ BACKHAUL — loses ${-profit_usd:,.0f} but saves "
+                                   f"${empty_loss + profit_usd:,.0f} vs flying home empty")
+                    else:
+                        verdict = "✗ LOSS — DO NOT SCHEDULE"
 
                 # Show fuel-only for comparison, but verdict uses realistic
-                fuel_only_profit = total_revenue - fuel_cost
+                fuel_only_profit = ac_revenue - fuel_cost
                 lines.append(
                     f"      {ac['name']}: max payload {route_max:,}kg  "
                     f"fuel-only ${fuel_only_profit:+.0f}  realistic ${profit_usd:+.0f}  "
-                    f"(${profit_pnm:+.2f}/nm)  {verdict}"
+                    f"(${profit_pnm:+.2f}/nm)  {verdict}{limited}"
                 )
 
     lines += [
         "",
         "SCHEDULING RULES (enforced by server — violations will be rejected):",
-        "1. aircraft.range_nm MUST be >= route distance_nm.",
-        "2. Sum of job weights on one flight MUST be <= aircraft max_cargo_weight_kg.",
+        "1. range_nm is the range at MAX payload. Beyond it an aircraft may fly only",
+        "   with the reduced 'max payload' shown above (PAYLOAD-LIMITED), and never",
+        "   where marked NOT VIABLE or OUT OF RANGE.",
+        "2. Sum of job weights on one flight MUST be <= the max payload shown for that route.",
         "3. Bundle multiple jobs to the SAME destination onto ONE flight where capacity allows.",
         "4. Each aircraft can only be assigned to ONE flight per planning run.",
         "5. Use the run_id shown above in EVERY create_planned_flight call.",
+        "6. Only fly scheduled routes (from the Newsky schedule). Where a route is",
+        "   scheduled for specific aircraft types only, use one of those types.",
         "",
         "PROFITABILITY RULE (mandatory):",
-        "6. NEVER schedule a flight whose net profit is negative (marked ✗ LOSS above).",
+        "7. NEVER schedule a flight marked ✗ LOSS. A flight marked ✓ BACKHAUL loses",
+        "   money but less than repositioning the aircraft home empty — schedule it",
+        "   when the aircraft has no profitable option from its current station.",
         "   If no aircraft can serve a route profitably, skip that destination entirely.",
+        "8. CONTRACT loads (✓ CONTRACT) are hourly-contract flying: the customer has",
+        "   bought the aircraft's time, so they always pay and must not be left",
+        "   behind. Fly each contract load once per cycle on an aircraft of a type",
+        "   the contract allows; put no other cargo on that flight.",
         "   When choosing between destinations for a single aircraft, prefer the route",
         "   with the highest net profit per nm (not just highest total revenue).",
         "",
@@ -200,8 +267,9 @@ class FlightPlanningAgent:
         Args:
             gc:     GraphClient instance (for writing the DecisionLog).
             dt:     Reference datetime (defaults to now UTC).
-            region: Major region to process — one of 'Europe', 'North America',
-                    'Asia', 'Oceania'.  If None, all regions are processed.
+            region: Region(s) to process — one name or a comma-separated list
+                    (e.g. 'Europe' or 'Middle East,Africa,South America').
+                    If None, all regions are processed.
         """
         if dt is None:
             dt = datetime.now(timezone.utc)
@@ -233,10 +301,12 @@ class FlightPlanningAgent:
 
         # ── Filter to requested region ────────────────────────────────────────
         if region:
+            # One region or a comma-separated list ("Middle East,Africa")
+            wanted = {r.strip() for r in region.split(",") if r.strip()}
             region_airports = {
                 icao for icao, ap in ap_map.items()
-                if ap.get("region") == region
-                or (region == "Europe" and str(ap.get("region", "")).startswith("Europe"))
+                if ap.get("region") in wanted
+                or ("Europe" in wanted and str(ap.get("region", "")).startswith("Europe"))
             }
             jobs     = [j for j in jobs     if j.get("origin_icao") in region_airports]
             aircraft = [a for a in aircraft if a.get("station")     in region_airports]

@@ -42,23 +42,14 @@ def _load_system_prompt() -> str:
 
 
 VALID_CARGO_TYPES_STR = (
-    "perishables, pharmaceuticals, express_courier, general_freight, "
+    "perishables, fresh_salmon, pharmaceuticals, express_courier, general_freight, "
     "ecommerce, automotive_parts, dangerous_goods, mail_postal, outsize_heavy"
 )
 
 
 def _build_region_prompt(region: str, region_ctx: str, run_id: str) -> str:
-    is_eu_sub   = region.startswith("Europe-")
-    is_oceania  = region == "Oceania"
-
-    # Rule 1 wording — Europe sub-regions allow cross-sub-region routes
-    if is_eu_sub:
-        rule_1 = ("1. Origin and destination MUST both be within continental Europe "
-                  "(any Europe-* sub-region is fine). No cross-continental routes.")
-    elif is_oceania:
-        rule_1 = "1. For Oceania/NZ: use ONLY the routes listed under NZ NETWORK below."
-    else:
-        rule_1 = f"1. Origin and destination MUST both be in {region}. No exceptions."
+    rule_1 = ("1. Use ONLY routes listed under VALID ROUTES. A listed route may end "
+              "in another region — that is fine.")
 
     route_constraint = (
         "⚠ ROUTE CONSTRAINT — read before making any tool call:\n"
@@ -85,8 +76,8 @@ Rules:
 4. Airports with open_jobs > 0 and demand > 80: call generate_cargo_job once.
 5. Airports with open_jobs > 0 and demand ≤ 80: skip.
 6. Call generate_cargo_job individually for each job — do not batch.
-7. Airports showing aircraft:[-] have no stationed aircraft — they are valid
-   DESTINATIONS only; do not use them as origins.
+7. Any airport with a listed route can be an origin, even if no aircraft
+   is stationed there (aircraft:[-]).
 
 After all tool calls, summarise in one sentence what you created.""".strip()
 
@@ -116,8 +107,9 @@ class CargoJobAgent:
         Args:
             gc:     GraphClient instance (for writing the DecisionLog).
             dt:     Reference datetime (defaults to now UTC).
-            region: Major region to process — one of 'Europe', 'North America',
-                    'Asia', 'Oceania'.  If None, all regions are processed
+            region: Region(s) to process — one name or a comma-separated list
+                    (e.g. 'Europe' or 'Middle East,Africa,South America').
+                    If None, all regions are processed
                     sequentially (legacy behaviour, hits Lambda timeout).
         """
         if dt is None:
@@ -166,15 +158,15 @@ class CargoJobAgent:
         full_context, _ = build_context_from_mcp(airports, routes, aircraft, dt)
         region_contexts = _split_by_region(full_context)
 
-        # ── Filter to the requested major region ──────────────────────────────
+        # ── Filter to the requested major region(s) ───────────────────────────
+        # region may be one name or a comma-separated list ("Middle East,Africa").
         # 'Europe' matches all Europe-* sub-regions; others match exactly.
         if region:
-            if region == "Europe":
-                region_contexts = {k: v for k, v in region_contexts.items()
-                                   if k.startswith("Europe")}
-            else:
-                region_contexts = {k: v for k, v in region_contexts.items()
-                                   if k == region}
+            wanted = {r.strip() for r in region.split(",") if r.strip()}
+            region_contexts = {
+                k: v for k, v in region_contexts.items()
+                if k in wanted or ("Europe" in wanted and k.startswith("Europe"))
+            }
             if not region_contexts:
                 log.warning("No sub-regions matched for region=%s — skipping", region)
                 return {"status": "skipped", "reason": f"no data for region={region}"}

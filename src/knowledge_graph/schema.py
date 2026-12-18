@@ -95,6 +95,13 @@ class AirportNode:
     notes:               Optional[str]   = None
     fuel_price_usd_per_kg: Optional[float] = None  # Jet A-1 market price at this airport (USD/kg)
     airport_id:          Optional[int]   = None     # 2-digit unique ID: used in flight numbers NWC{orig_id}{dest_id}
+    landing_fee_usd_per_tonne_mtow: Optional[float] = None
+    handling_rate_usd_per_kg:       Optional[float] = None
+    # Take-off / landing performance inputs (see src/tools/takeoff_performance.py)
+    elevation_ft:        Optional[int]   = None
+    longest_runway_ft:   Optional[int]   = None
+    monthly_max_temp_c:  list[float]     = field(default_factory=list)  # Jan..Dec mean daily max
+    terrain_limited:     bool            = False
     LABEL: ClassVar[str] = Labels.AIRPORT
 
     def to_props(self) -> dict: return asdict(self)
@@ -121,6 +128,12 @@ class AirportNode:
             notes=d.get("notes"),
             fuel_price_usd_per_kg=d.get("fuel_price_usd_per_kg"),
             airport_id=d.get("airport_id"),
+            landing_fee_usd_per_tonne_mtow=d.get("landing_fee_usd_per_tonne_mtow"),
+            handling_rate_usd_per_kg=d.get("handling_rate_usd_per_kg"),
+            elevation_ft=d.get("elevation_ft"),
+            longest_runway_ft=d.get("longest_runway_ft"),
+            monthly_max_temp_c=d.get("monthly_max_temp_c", []),
+            terrain_limited=d.get("terrain_limited", False),
         )
 
 
@@ -144,7 +157,9 @@ class AircraftNode:
     mlw_kg:                  Optional[int]   = None
     max_cargo_volume_m3:     Optional[float] = None
     max_cargo_weight_kg:     Optional[int]   = None
-    range_nm:                Optional[int]   = None
+    range_nm:                Optional[int]   = None  # range at MAX payload (manufacturer figure)
+    fuel_capacity_kg:        Optional[int]   = None  # usable fuel, kg
+    home_base_icao:          Optional[str]   = None  # fleet.json station_icao — where the aircraft returns
     fuel_burn_kg_hr:         Optional[int]   = None
     wear_pct:                Optional[float] = None
     maintenance_status:      Optional[str]   = None
@@ -184,6 +199,8 @@ class AircraftNode:
             max_cargo_volume_m3=d.get("max_cargo_volume_m3") or cg.get("max_volume_m3"),
             max_cargo_weight_kg=d.get("max_cargo_weight_kg") or cg.get("max_weight_kg"),
             range_nm=d.get("range_nm") or ec.get("range_nm"),
+            fuel_capacity_kg=d.get("fuel_capacity_kg") or ec.get("fuel_capacity_kg"),
+            home_base_icao=d.get("home_base_icao") or d.get("station_icao"),
             fuel_burn_kg_hr=d.get("fuel_burn_kg_hr") or ec.get("fuel_burn_kg_hr"),
             wear_pct=d.get("wear_pct") or co.get("wear_pct"),
             maintenance_status=d.get("maintenance_status") or co.get("maintenance_status"),
@@ -211,6 +228,8 @@ class CargoJobNode:
     demand_index:       int            = 50    # origin airport cargo_demand_index at creation
     assigned_flight_id: Optional[str] = None
     run_id:             Optional[str] = None  # links back to DecisionLog.run_id
+    contract_id:        Optional[str] = None  # set on hourly-contract loads (data/contracts.json)
+    description:        Optional[str] = None  # what a contract load is, for display
     LABEL: ClassVar[str] = Labels.CARGO_JOB
 
     def to_props(self) -> dict: return asdict(self)

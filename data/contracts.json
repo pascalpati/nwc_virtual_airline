@@ -1,0 +1,49 @@
+{
+  "note": "Hourly (ACMI-style) flying contracts. On these routes the customer buys the aircraft's time, not cargo by the kilo: NWC is paid (lease + crew + maintenance + insurance) per block hour plus a margin, and the customer reimburses fuel, landing, handling and air-traffic charges. Per-kg jobs are not generated on contract routes. Contracts and customers are fictional, written for the sim.",
+  "contracts": [
+    {
+      "id": "BOL-SALUD-01",
+      "name": "Andean medical airlift",
+      "customer": "Bolivian Ministry of Health (fictional contract)",
+      "story": "Bolivia's highland hospitals depend on medicines, vaccines and diagnostic kits bought through a regional pooled-procurement deal with suppliers in Colombia and Ecuador. Scheduled freighter carriers avoid El Alto: at 4,060 m a loaded jet can only leave with a fraction of its normal weight, so per-kilo freight to La Paz is unprofitable and unreliable. The Ministry therefore charters NWC's 737 freighter by the hour on a fixed daily shuttle between La Paz, Bogota and Quito, and accepts the altitude payload limit as its own cost. Southbound flights carry temperature-controlled medical supplies in active cooled containers supplied by the Ministry; northbound flights carry state mining assay samples and refined silver from state-owned mines (Bolivia is one of the world's largest silver producers) for onward international shipment.",
+      "pricing": {
+        "basis": "block_hour_cost_plus",
+        "margin_pct": 12,
+        "pass_through": ["fuel", "landing_fee", "handling_fee", "atc_overflight"]
+      },
+      "aircraft_types": ["B738F"],
+      "legs": [
+        {"dep": "SKBO", "arr": "SLLP", "cargo_type": "pharmaceuticals", "description": "Medicines and vaccines in active cooled containers", "load_factor": [0.7, 0.95]},
+        {"dep": "SEQM", "arr": "SLLP", "cargo_type": "pharmaceuticals", "description": "Medicines and diagnostic kits in active cooled containers", "load_factor": [0.7, 0.95]},
+        {"dep": "SLLP", "arr": "SKBO", "cargo_type": "general_freight", "description": "Mining assay samples and refined silver", "load_factor": [0.3, 0.6]},
+        {"dep": "SLLP", "arr": "SEQM", "cargo_type": "general_freight", "description": "Mining assay samples and refined silver", "load_factor": [0.3, 0.6]}
+      ]
+    },
+    {
+      "id": "GR-POST-ISL-01",
+      "name": "Aegean island mail",
+      "customer": "Hellenic Post (fictional contract)",
+      "story": "Greece's postal universal-service obligation promises next-day letters and parcels to its islands. Ferries are too slow for that and are cancelled when the summer meltemi or winter storms blow, so the postal operator tendered a daily night-mail air network out of Athens. NWC won it with the lowest bid: the margin is thin, but the flying is guaranteed every night of the year. Outbound flights carry mail and e-commerce parcels to the islands; return flights carry outgoing island mail and parcel returns, usually only part-full.",
+      "pricing": {
+        "basis": "block_hour_cost_plus",
+        "margin_pct": 5,
+        "pass_through": ["fuel", "landing_fee", "handling_fee", "atc_overflight"]
+      },
+      "aircraft_types": ["RJ1HQT", "B738F"],
+      "legs": [
+        {"dep": "LGAV", "arr": "LGHI", "cargo_type": "mail_postal", "description": "Island mail and parcels", "load_factor": [0.5, 0.8]},
+        {"dep": "LGAV", "arr": "LGMK", "cargo_type": "mail_postal", "description": "Island mail and parcels", "load_factor": [0.5, 0.8]},
+        {"dep": "LGAV", "arr": "LGSK", "cargo_type": "mail_postal", "description": "Island mail and parcels", "load_factor": [0.5, 0.8]},
+        {"dep": "LGAV", "arr": "LGSR", "cargo_type": "mail_postal", "description": "Island mail and parcels", "load_factor": [0.5, 0.8]},
+        {"dep": "LGAV", "arr": "LGKR", "cargo_type": "mail_postal", "description": "Island mail and parcels", "load_factor": [0.5, 0.8]},
+        {"dep": "LGAV", "arr": "LGRP", "cargo_type": "mail_postal", "description": "Island mail and parcels", "load_factor": [0.5, 0.8]},
+        {"dep": "LGHI", "arr": "LGAV", "cargo_type": "mail_postal", "description": "Outgoing island mail and parcel returns", "load_factor": [0.2, 0.5]},
+        {"dep": "LGMK", "arr": "LGAV", "cargo_type": "mail_postal", "description": "Outgoing island mail and parcel returns", "load_factor": [0.2, 0.5]},
+        {"dep": "LGSK", "arr": "LGAV", "cargo_type": "mail_postal", "description": "Outgoing island mail and parcel returns", "load_factor": [0.2, 0.5]},
+        {"dep": "LGSR", "arr": "LGAV", "cargo_type": "mail_postal", "description": "Outgoing island mail and parcel returns", "load_factor": [0.2, 0.5]},
+        {"dep": "LGKR", "arr": "LGAV", "cargo_type": "mail_postal", "description": "Outgoing island mail and parcel returns", "load_factor": [0.2, 0.5]},
+        {"dep": "LGRP", "arr": "LGAV", "cargo_type": "mail_postal", "description": "Outgoing island mail and parcel returns", "load_factor": [0.2, 0.5]}
+      ]
+    }
+  ]
+}

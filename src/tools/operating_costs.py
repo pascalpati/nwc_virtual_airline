@@ -41,23 +41,12 @@ CREW_COSTS_USD_PER_HOUR = {
     "A333": 510,   # Airbus A330 (retired)
 }
 
-# MINIMUM DUTY HOURS per flight (crew pay guarantee floor).
-# Pilots report 2 hrs before departure and are released ~1 hr after landing.
-# Union contracts (ALPA) enforce a minimum pay guarantee even on short legs,
-# so effective paid hours = max(block_time + PRE_POST_DUTY_HRS, minimum).
-# PRE_POST_DUTY_HRS = 3.0 (2 hrs pre-flight brief/walk-around + 1 hr post-flight debrief).
-# Augmented crew (3rd relief pilot) kicks in above AUGMENTED_CREW_THRESHOLD_HRS.
-CREW_PRE_POST_DUTY_HRS  = 3.0   # added to every flight regardless of length
-CREW_MIN_DUTY_HRS = {
-    "B77L": 5.5,   # widebody international minimum guarantee
-    "MD11": 5.5,
-    "A306": 5.5,
-    "A333": 5.5,
-    "B738": 4.5,   # narrowbody international
-    "RJ1H": 4.0,   # regional
-    "C208": 2.5,   # single-pilot turboprop — lower minimum
-    "K100": 2.5,
-}
+# CREW PAID HOURS per flight leg.
+# Crews fly several legs per duty day, so report/release time (≈3 h) and the
+# contract minimum guarantee fall once per DUTY DAY, not once per leg.  Per leg
+# we charge block time plus a turnaround allowance (briefing, loading, walk-
+# around) — this keeps short legs from paying a full duty day each.
+CREW_PER_LEG_OVERHEAD_HRS = 1.0
 CREW_AUGMENTED_THRESHOLD_HRS = 8.0   # block hours above which a 3rd relief pilot is required
 CREW_AUGMENTED_MULTIPLIER    = 1.5   # 3 pilots instead of 2 → +50% crew cost
 
@@ -100,25 +89,34 @@ INSURANCE_USD_PER_FLIGHT = {
     "A333": 900,   # A330 (retired)
 }
 
-# AIRCRAFT LEASE OVERHEAD — per-flight allocation of daily operating lease cost.
-# Formula: monthly_lease / 30.4 days / typical_legs_per_day.
-# Replaces the previous flat $750 which missed the dominant fixed cost of widebody ops.
-#   B777F: $1.1M/mo ÷ 30.4 ÷ 1.5 legs ≈ $24,000  → rounded to $22,000
-#   MD-11F: $130K/mo ÷ 30.4 ÷ 1.5 legs ≈ $2,850   → rounded to $3,000
-#   B737-800BCF: $380K/mo ÷ 30.4 ÷ 2.5 legs ≈ $5,000
-#   RJ100: $95K/mo ÷ 30.4 ÷ 3 legs ≈ $1,040       → rounded to $1,000
-#   C208: $22K/mo ÷ 30.4 ÷ 4 legs ≈ $181           → rounded to $175
-#   K100: $15K/mo ÷ 30.4 ÷ 4 legs ≈ $123           → rounded to $125
-LEASE_OVERHEAD_USD_PER_FLIGHT = {
-    "B77L": 22000,  # B777F
-    "MD11":  3000,  # MD-11F
-    "B738":  5000,  # B737-800BCF/BDSF
-    "RJ1H":  1000,  # Avro RJ100 QT
-    "C208":   175,  # Cessna 208 Caravan
-    "K100":   125,  # Quest Kodiak 100
-    "A306":  2000,  # A300 (retired)
-    "A333":  8000,  # A330 (retired)
+# AIRCRAFT LEASE — charged per BLOCK HOUR, not per flight.
+# lease_per_bh = monthly_lease / (utilisation_bh_per_day × 30.4)
+# A per-flight split made a 1.5-hour hop pay the same share as a 5-hour
+# sector, which made short-haul flights lose money even when full.
+# Monthly dry-lease rates: AVAC/Aviation Strategy freighter lease tables
+# (777F ≈ $1.15M, 737-800CF ≈ $265k); MD-11F and RJ100 are older, cheap types.
+# Utilisation is typical for the role: long-haul widebodies 10-12 BH/day,
+# express narrowbody ~7, regional ~5.
+LEASE_USD_PER_MONTH = {
+    "B77L": 1_100_000,  # B777F
+    "MD11":   130_000,  # MD-11F (end-of-life, low lease)
+    "B738":   265_000,  # B737-800BCF
+    "RJ1H":    95_000,  # Avro RJ100 QT
+    "C208":    22_000,  # Cessna 208 Caravan
+    "K100":    15_000,  # Quest Kodiak 100
+    "A306":   150_000,  # A300 (retired)
+    "A333":   450_000,  # A330 (retired)
 }
+UTILISATION_BH_PER_DAY = {
+    "B77L": 12, "MD11": 10, "B738": 7, "RJ1H": 5,
+    "C208": 4, "K100": 4, "A306": 8, "A333": 10,
+}
+
+
+def lease_usd_per_block_hour(airframe_icao: str) -> float:
+    monthly = LEASE_USD_PER_MONTH.get(airframe_icao, 100_000)
+    util    = UTILISATION_BH_PER_DAY.get(airframe_icao, 6)
+    return monthly / (util * 30.4)
 
 # MTOW lookup for ATC Eurocontrol formula (tonnes)
 # Service Units = (distance_km / 100) × sqrt(MTOW_t / 50)
@@ -212,12 +210,11 @@ def calculate_total_opex(
     fuel = fuel_cost_usd
     
     # 2. CREW
-    # Effective paid hours = max(block_time + pre/post duty, contract minimum guarantee).
-    # Pre/post duty: 2 hrs pre-flight brief/walk-around + 1 hr post-flight debrief = 3 hrs.
+    # Paid hours = block time + per-leg turnaround allowance (duty-day overheads
+    # are spread across the legs of the day).
     # Long-haul legs (>8 hrs block) require an augmented 3rd relief pilot (+50% cost).
     crew_rate = CREW_COSTS_USD_PER_HOUR.get(airframe_icao, 400)
-    min_duty  = CREW_MIN_DUTY_HRS.get(airframe_icao, 4.5)
-    effective_crew_hrs = max(block_time_hours + CREW_PRE_POST_DUTY_HRS, min_duty)
+    effective_crew_hrs = block_time_hours + CREW_PER_LEG_OVERHEAD_HRS
     if block_time_hours > CREW_AUGMENTED_THRESHOLD_HRS:
         effective_crew_hrs *= CREW_AUGMENTED_MULTIPLIER
     crew = crew_rate * effective_crew_hrs
@@ -239,8 +236,8 @@ def calculate_total_opex(
     effective_mtow = mtow_tonnes if mtow_tonnes is not None else MTOW_TONNES.get(airframe_icao, 50.0)
     atc = _calculate_atc_charges(distance_nm, origin_airport, dest_airport, effective_mtow)
 
-    # 8. LEASE OVERHEAD (per-flight allocation of operating lease cost, aircraft-type specific)
-    positioning = LEASE_OVERHEAD_USD_PER_FLIGHT.get(airframe_icao, 750)
+    # 8. LEASE (monthly lease spread over block hours flown)
+    positioning = lease_usd_per_block_hour(airframe_icao) * block_time_hours
     
     return OperatingCosts(
         fuel_usd=round(fuel, 2),

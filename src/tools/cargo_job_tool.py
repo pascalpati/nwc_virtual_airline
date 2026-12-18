@@ -42,6 +42,7 @@ WEIGHT_RANGES: dict[str, tuple[float, float]] = {
     "express_courier":   (500,     12_000),  # integrator batches (keep smaller)
     "mail_postal":       (50,       2_000),  # mail bags — unchanged
     "perishables":       (2_000,   25_000),  # multi-reefer pallet consignments
+    "fresh_salmon":      (2_000,   20_000),  # iced boxes of gutted salmon, one farm's harvest
     "pharmaceuticals":   (200,      8_000),  # clinical-grade lots — keep controlled
     "ecommerce":         (500,     15_000),  # parcel batches for e-fulfilment centres
     "automotive_parts":  (5_000,   45_000),  # JIT production line shipments
@@ -55,6 +56,7 @@ DENSITY_KG_M3: dict[str, tuple[float, float]] = {
     "express_courier":   (60,  120),
     "mail_postal":       (50,  100),
     "perishables":       (200, 400),
+    "fresh_salmon":      (250, 400),
     "pharmaceuticals":   (100, 200),
     "ecommerce":         (80,  150),
     "automotive_parts":  (200, 500),
@@ -67,6 +69,7 @@ EXPIRY_HOURS: dict[str, int] = {
     # Perishables and pharmaceuticals remain short — realistic urgency, must fly promptly.
     # General freight and above survive at least one full inter-cycle gap (72–168h).
     "perishables":       12,   # urgent — expire same day regardless of cycle
+    "fresh_salmon":      24,   # sold fresh: flown within a day of packing
     "pharmaceuticals":   48,   # time-sensitive but not instant
     "express_courier":   48,   # 2 days — still express, survives one missed cycle
     "general_freight":   96,   # 4 days — standard dwell before rejection
@@ -93,47 +96,6 @@ SURGE_PROB: dict[str, float] = {
     "transit":      0.02,
     "postal_route": 0.00,
 }
-
-# ── NZ three-tier network routing ────────────────────────────────────────────
-# Encoded directly from nz_network_routing in cargo_job_generation.yaml.
-# (origin, dest, cargo_type_override, max_weight_kg)
-# cargo_type_override=None  → use normal airport-based selection
-# cargo_type_override="mail_postal" → force mail_postal regardless of airport types
-
-NZ_ROUTES: list[tuple[str, str, Optional[str], Optional[float]]] = [
-    # Tier 2 — RJ100 inter-island sequential trunk (bidirectional, all cargo)
-    ("NZAA", "NZWN", None,          12_600),
-    ("NZWN", "NZAA", None,          12_600),
-    ("NZWN", "NZCH", None,          12_600),
-    ("NZCH", "NZWN", None,          12_600),
-    ("NZCH", "NZQN", None,          12_600),
-    ("NZQN", "NZCH", None,          12_600),
-    # Tier 3a — C208F North Island feeder (all cargo types, max 1,600 kg)
-    ("NZAA", "NZWR", None,  1_600),
-    ("NZWR", "NZAA", None,  1_600),
-    ("NZAA", "NZRO", None,  1_600),
-    ("NZRO", "NZAA", None,  1_600),
-    ("NZAA", "NZGS", None,  1_600),
-    ("NZGS", "NZAA", None,  1_600),
-    # Tier 3b — Kodiak South Island STOL (all cargo types, max 300 kg)
-    ("NZCH", "NZWS", None,    300),
-    ("NZWS", "NZCH", None,    300),
-    ("NZQN", "NZTL", None,    300),
-    ("NZTL", "NZQN", None,    300),
-    ("NZQN", "NZMF", None,    300),
-    ("NZMF", "NZQN", None,    300),
-    ("NZQN", "NZMI", None,    300),
-    ("NZMI", "NZQN", None,    300),
-]
-
-# Build lookup: origin_icao → list of {icao, cargo_override, max_weight_kg}
-NZ_ROUTE_MAP: dict[str, list[dict]] = {}
-for _o, _d, _cargo, _wt in NZ_ROUTES:
-    NZ_ROUTE_MAP.setdefault(_o, []).append(
-        {"icao": _d, "cargo_override": _cargo, "max_weight_kg": _wt}
-    )
-
-NZ_AIRPORT_ICAOS: set[str] = {r[0] for r in NZ_ROUTES} | {r[1] for r in NZ_ROUTES}
 
 # ── Time-of-day blocks (UTC hour) ─────────────────────────────────────────────
 # (start_hour, end_hour_excl, multiplier, allowed_types_or_None_means_all)
@@ -308,52 +270,59 @@ def get_day_multiplier(dt: datetime) -> float:
 
 # ── Graph query helpers ───────────────────────────────────────────────────────
 
-def get_active_airports(gc: GraphClient) -> list[dict]:
-    """Airports that have at least one active aircraft stationed."""
+_AIRPORT_FIELDS = (
+    "{a}.icao AS icao, {a}.name AS name, {a}.region AS region, "
+    "{a}.country_code AS country_code, "
+    "{a}.lat AS lat, {a}.lon AS lon, {a}.node_role AS node_role, "
+    "{a}.cargo_demand_index AS cargo_demand_index, "
+    "{a}.annual_cargo_tonnes AS annual_cargo_tonnes, "
+    "{a}.typical_cargo_types AS typical_cargo_types, "
+    "{a}.cargo_terminal AS cargo_terminal, "
+    "{a}.dangerous_goods AS dangerous_goods, "
+    "{a}.cold_chain AS cold_chain, "
+    "{a}.max_acft_code AS max_acft_code, "
+    "{a}.fuel_price_usd_per_kg AS fuel_price_usd_per_kg, "
+    "{a}.landing_fee_usd_per_tonne_mtow AS landing_fee_usd_per_tonne_mtow, "
+    "{a}.handling_rate_usd_per_kg AS handling_rate_usd_per_kg, "
+    "{a}.is_hub AS is_hub, "
+    "{a}.elevation_ft AS elevation_ft, {a}.longest_runway_ft AS longest_runway_ft, "
+    "{a}.monthly_max_temp_c AS monthly_max_temp_c, {a}.terrain_limited AS terrain_limited"
+)
+
+
+def get_route_origins(gc: GraphClient) -> list[dict]:
+    """Airports with at least one scheduled departure (outgoing CONNECTS edge).
+
+    The route network comes from data/routes.json via seed_graph.py, so any
+    scheduled route can originate cargo — no aircraft needs to be based there.
+    """
     return gc.query(
-        "MATCH (ac:Aircraft {status:'active'})-[:STATIONED_AT]->(ap:Airport) "
-        "RETURN DISTINCT "
-        "ap.icao AS icao, ap.name AS name, ap.region AS region, "
-        "ap.country_code AS country_code, "
-        "ap.lat AS lat, ap.lon AS lon, ap.node_role AS node_role, "
-        "ap.cargo_demand_index AS cargo_demand_index, "
-        "ap.annual_cargo_tonnes AS annual_cargo_tonnes, "
-        "ap.typical_cargo_types AS typical_cargo_types, "
-        "ap.cargo_terminal AS cargo_terminal, "
-        "ap.dangerous_goods AS dangerous_goods, "
-        "ap.cold_chain AS cold_chain"
+        "MATCH (ap:Airport)-[:CONNECTS]->(:Airport) "
+        "RETURN DISTINCT " + _AIRPORT_FIELDS.format(a="ap")
     )
 
 
-def get_regional_airports(gc: GraphClient, origin: dict) -> list[dict]:
-    """All airports in the same region as origin, excluding origin itself.
-
-    No CONNECTS edge required — any intra-region pair is a valid O-D.
-    Distance is calculated at job-generation time via haversine.
-    """
+def get_route_destinations(gc: GraphClient, origin: dict) -> list[dict]:
+    """Airports the origin has a scheduled route to (CONNECTS edges)."""
     return gc.query(
-        "MATCH (d:Airport) "
-        "WHERE d.region = $region AND d.icao <> $icao "
-        "RETURN d.icao AS icao, d.name AS name, "
-        "d.lat AS lat, d.lon AS lon, "
-        "d.country_code AS country_code, "
-        "d.node_role AS node_role, "
-        "d.typical_cargo_types AS typical_cargo_types, "
-        "d.cargo_terminal AS cargo_terminal, "
-        "d.dangerous_goods AS dangerous_goods, "
-        "d.cold_chain AS cold_chain, "
-        "d.max_acft_code AS max_acft_code",
-        {"region": origin["region"], "icao": origin["icao"]},
+        "MATCH (:Airport {icao:$icao})-[:CONNECTS]->(d:Airport) "
+        "RETURN DISTINCT " + _AIRPORT_FIELDS.format(a="d"),
+        {"icao": origin["icao"]},
     )
 
 
 # ── Job generation core ───────────────────────────────────────────────────────
 
-def _pick_cargo_type(airport: dict, dt: datetime) -> Optional[str]:
-    """Weighted cargo type selection respecting airport constraints + time-of-day."""
+def cargo_type_weights(airport: dict) -> tuple[list[str], list[int]]:
+    """Cargo types an airport can generate and their selection weights.
+
+    Respects the airport's hard constraints; the first-listed type is the most
+    likely.  Shared by job generation and the route-viability check
+    (src/tools/payload_range.py) so both see the same cargo mix.
+    """
     types: list[str] = list(airport.get("typical_cargo_types") or [])
     if not types:
-        return "mail_postal"
+        return ["mail_postal"], [1]
 
     # Airport hard constraints
     if not airport.get("cargo_terminal"):
@@ -361,7 +330,7 @@ def _pick_cargo_type(airport: dict, dt: datetime) -> Optional[str]:
     if not airport.get("dangerous_goods"):
         types = [t for t in types if t != "dangerous_goods"]
     if not airport.get("cold_chain"):
-        types = [t for t in types if t not in ("perishables", "pharmaceuticals")]
+        types = [t for t in types if t not in ("perishables", "fresh_salmon", "pharmaceuticals")]
 
     # NOTE: Time-of-day multipliers reduce the JOB COUNT (via calculate_job_count)
     # but do NOT suppress cargo types here.  Freight bookings happen globally across
@@ -369,11 +338,16 @@ def _pick_cargo_type(airport: dict, dt: datetime) -> Optional[str]:
     # runs cycles on a fixed schedule regardless of the operator's local time.
 
     if not types:
-        return "mail_postal"
+        return ["mail_postal"], [1]
 
     # Position-weighted: first-listed type has highest probability
     n = len(types)
-    weights = [n - i for i in range(n)]
+    return types, [n - i for i in range(n)]
+
+
+def _pick_cargo_type(airport: dict, dt: datetime) -> Optional[str]:
+    """Weighted cargo type selection respecting airport constraints."""
+    types, weights = cargo_type_weights(airport)
     return random.choices(types, weights=weights, k=1)[0]
 
 
@@ -442,8 +416,8 @@ def generate_single_job(
     Distance is calculated from lat/lon — no CONNECTS edge required.
 
     Args:
-        cargo_override: Force a specific cargo type (used for NZ feeder/STOL routes).
-        max_weight_kg:  Cap weight to aircraft payload limit (C208F=1600, Kodiak=300).
+        cargo_override: Force a specific cargo type.
+        max_weight_kg:  Cap weight to an aircraft payload limit.
     """
     if cargo_override:
         cargo_type = cargo_override
@@ -452,7 +426,7 @@ def generate_single_job(
         if not cargo_type:
             return None
         # Silently downgrade if destination lacks required capability
-        if cargo_type in ("perishables", "pharmaceuticals") and not dest.get("cold_chain"):
+        if cargo_type in ("perishables", "fresh_salmon", "pharmaceuticals") and not dest.get("cold_chain"):
             cargo_type = "general_freight"
         if cargo_type == "dangerous_goods" and not dest.get("dangerous_goods"):
             cargo_type = "general_freight"
@@ -463,7 +437,7 @@ def generate_single_job(
     annual_tonnes        = origin.get("annual_cargo_tonnes")
     weight_kg, volume_m3 = _generate_weight_volume(cargo_type, annual_tonnes)
 
-    # Enforce aircraft payload cap (NZ feeder/STOL tiers)
+    # Enforce an aircraft payload cap when one is given
     if max_weight_kg and weight_kg > max_weight_kg:
         density = weight_kg / volume_m3 if volume_m3 else 150
         weight_kg = round(max_weight_kg * random.uniform(0.6, 1.0), 1)
@@ -633,6 +607,90 @@ def _generate_surge_job(
 
 # ── Cycle runner ──────────────────────────────────────────────────────────────
 
+CONTRACT_JOB_EXPIRY_HOURS = 72   # one generation cycle: the contract flies every cycle
+
+
+def _contract_aircraft(gc: GraphClient, newsky_codes: list[str]) -> list[dict]:
+    """One active aircraft of each contract type (performance fields only)."""
+    rows = gc.query(
+        "MATCH (ac:Aircraft) WHERE ac.status = 'active' AND ac.newsky_code IN $codes "
+        "RETURN ac.newsky_code AS newsky_code, ac.airframe_icao AS airframe_icao, "
+        "ac.range_nm AS range_nm, ac.fuel_capacity_kg AS fuel_capacity_kg, "
+        "ac.max_cargo_weight_kg AS max_cargo_weight_kg, ac.fuel_burn_kg_hr AS fuel_burn_kg_hr, "
+        "ac.mtow_kg AS mtow_kg, ac.mlw_kg AS mlw_kg, ac.oew_kg AS oew_kg, ac.mzfw_kg AS mzfw_kg",
+        {"codes": newsky_codes},
+    )
+    by_code: dict[str, dict] = {}
+    for r in rows:
+        by_code.setdefault(r["newsky_code"], r)
+    return list(by_code.values())
+
+
+def generate_contract_job(
+    gc: GraphClient,
+    origin: dict,
+    dest: dict,
+    contract: dict,
+    leg: dict,
+    dt: datetime,
+    run_id: Optional[str] = None,
+) -> Optional[dict]:
+    """One contract load for a contract leg (data/contracts.json).
+
+    Weight = the smallest payload any contract aircraft type can lift on this
+    leg today (altitude/temperature/runway limits included) × the leg's load
+    factor.  Revenue is priced by the hour for that aircraft; the flight
+    planner re-prices it for whichever aircraft actually flies it.
+    """
+    from src.tools.payload_range import route_capability
+    from src.tools.contracts import contract_flight_revenue
+
+    distance_nm = haversine_nm(origin["lat"], origin["lon"], dest["lat"], dest["lon"])
+    options = []
+    for ac in _contract_aircraft(gc, contract["aircraft_types"]):
+        cap = route_capability(ac, distance_nm, origin, dest, dt)
+        if (cap.get("max_payload_kg") or 0) > 0 and cap["status"] != "out_of_range":
+            options.append((cap["max_payload_kg"], ac))
+    if not options:
+        log.warning("Contract %s: no aircraft can fly %s→%s", contract["id"],
+                    origin["icao"], dest["icao"])
+        return None
+    cap_kg, ac = min(options, key=lambda o: o[0])
+
+    lo, hi = leg.get("load_factor", [0.6, 0.9])
+    cargo_type = leg["cargo_type"]
+    weight_kg = round(cap_kg * random.uniform(lo, hi), 1)
+    d_lo, d_hi = DENSITY_KG_M3.get(cargo_type, (150, 250))
+    volume_m3 = round(weight_kg / random.uniform(d_lo, d_hi), 2)
+    revenue = contract_flight_revenue(contract, distance_nm, ac["fuel_burn_kg_hr"],
+                                      ac["airframe_icao"], origin, dest, weight_kg)
+    return {
+        "job_id":             str(uuid.uuid4()),
+        "cargo_type":         cargo_type,
+        "weight_kg":          weight_kg,
+        "volume_m3":          volume_m3,
+        "revenue_usd":        revenue,
+        "rate_jitter":        1.0,
+        "demand_index":       int(origin.get("cargo_demand_index") or 50),
+        "status":             "AVAILABLE",
+        "created_at":         dt.isoformat(),
+        "expires_at":         (dt + timedelta(hours=CONTRACT_JOB_EXPIRY_HOURS)).isoformat(),
+        "assigned_flight_id": None,
+        "run_id":             run_id,
+        "contract_id":        contract["id"],
+        "description":        leg.get("description"),
+    }
+
+
+def _open_contract_job_exists(gc: GraphClient, contract_id: str, o: str, d: str) -> bool:
+    rows = gc.query(
+        "MATCH (cj:CargoJob {status:'AVAILABLE', contract_id:$c})-[:ORIGINATES_AT]->(:Airport {icao:$o}) "
+        "MATCH (cj)-[:DESTINED_FOR]->(:Airport {icao:$d}) RETURN count(cj) AS n",
+        {"c": contract_id, "o": o, "d": d},
+    )
+    return bool(rows and rows[0]["n"])
+
+
 def run_cycle(
     gc: GraphClient,
     dt: Optional[datetime] = None,
@@ -646,8 +704,8 @@ def run_cycle(
 
     1. Expire stale jobs (mark AVAILABLE → EXPIRED past expires_at).
     2. Purge old EXPIRED nodes (retain 7 days for audit, then DETACH DELETE).
-    3. Query active stations from the graph.
-    4. For each station: generate N regular jobs + optional surge.
+    3. Query every airport with a scheduled route (CONNECTS edges).
+    4. For each scheduled route: generate jobs, plus an optional surge.
     5. Write all jobs + edges to Neo4j.
     6. Write a DecisionLog node.
     7. Return pool health summary including run_id.
@@ -663,59 +721,44 @@ def run_cycle(
     expired       = expire_stale_jobs(gc)
     purge_old_jobs(gc, retain_days=7)       # physically delete EXPIRED nodes older than 7 days
     backfill_null_jitter_jobs(gc)           # patch legacy jobs that predate rate_jitter field
-    airports      = get_active_airports(gc)
+    airports      = get_route_origins(gc)
     jobs_created  = 0
     surges        = 0
 
-    # Pre-load ALL NZ airport details once — includes NZWN which has no
-    # stationed aircraft but still originates cargo picked up by adjacent RJ100s.
-    nz_airport_map: dict[str, dict] = {}
-    nz_rows = get_regional_airports(gc, {"region": "Oceania", "icao": "__NONE__"})
-    nz_airport_map = {r["icao"]: r for r in nz_rows}
-
-    # NZ origins = every airport in NZ_ROUTE_MAP (not limited to active stations)
-    nz_origins = [nz_airport_map[icao] for icao in NZ_ROUTE_MAP if icao in nz_airport_map]
-
-    # Non-NZ origins = active stations outside Oceania
-    non_nz_airports = [a for a in airports if a["icao"] not in NZ_AIRPORT_ICAOS]
-
-    for origin in nz_origins + non_nz_airports:
+    for origin in airports:
         icao      = origin["icao"]
         node_role = origin.get("node_role", "focus_city")
 
-        # ── NZ three-tier routing ──────────────────────────────────────────────
-        if icao in NZ_AIRPORT_ICAOS:
-            allowed = NZ_ROUTE_MAP.get(icao, [])
-            if not allowed:
-                log.debug("NZ airport %s has no allowed routes — skipping.", icao)
-                continue
-            count = calculate_job_count(origin, dt)
-            for _ in range(count):
-                route = random.choice(allowed)
-                dest  = nz_airport_map.get(route["icao"])
-                if not dest:
-                    continue
-                job = generate_single_job(
-                    origin, dest, dt,
-                    cargo_override=route["cargo_override"],
-                    max_weight_kg=route["max_weight_kg"],
-                    run_id=run_id,
-                )
-                if job:
-                    write_job_to_graph(gc, job, icao, dest["icao"])
-                    jobs_created += 1
-            continue   # NZ airports never trigger surge events
-
-        # ── All other regions — per-O-D guaranteed job slots ─────────────────
-        destinations = get_regional_airports(gc, origin)
+        # ── Per scheduled route — guaranteed job slots ───────────────────────
+        destinations = get_route_destinations(gc, origin)
         if not destinations:
-            log.debug("No regional airports found for %s — skipping.", icao)
+            log.debug("No scheduled routes from %s — skipping.", icao)
             continue
 
         # Guarantee a minimum of 2 jobs per O-D pair so every available route
         # has enough consolidated freight to approach widebody break-even.
         # Additional jobs (up to calculate_job_count total per dest) add volume
         # on busy/hub airports without flooding smaller focus cities.
+        # Contract legs (data/contracts.json) get one contract load per cycle
+        # instead of per-kg jobs: the customer has bought the aircraft's time.
+        from src.tools.contracts import contract_leg
+        per_kg_dests = []
+        for dest in destinations:
+            hit = contract_leg(icao, dest["icao"])
+            if not hit:
+                per_kg_dests.append(dest)
+                continue
+            contract, leg = hit
+            if _open_contract_job_exists(gc, contract["id"], icao, dest["icao"]):
+                continue
+            job = generate_contract_job(gc, origin, dest, contract, leg, dt, run_id=run_id)
+            if job:
+                write_job_to_graph(gc, job, icao, dest["icao"])
+                jobs_created += 1
+        destinations = per_kg_dests
+        if not destinations:
+            continue
+
         base_per_od = 2
         bonus_count = max(0, calculate_job_count(origin, dt) - base_per_od * len(destinations))
         for dest in destinations:
@@ -733,7 +776,7 @@ def run_cycle(
                 write_job_to_graph(gc, job, icao, dest["icao"])
                 jobs_created += 1
 
-        # Surge event (non-NZ only)
+        # Surge event
         if random.random() < SURGE_PROB.get(node_role, 0.0):
             dest      = random.choice(destinations)
             surge_job = _generate_surge_job(origin, dest, dt, run_id=run_id)

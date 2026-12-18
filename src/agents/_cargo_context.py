@@ -8,26 +8,32 @@ and validates Claude's proposals against business rules before execution.
 from __future__ import annotations
 from datetime import datetime
 from src.knowledge_graph.graph_client import GraphClient
-from src.tools.cargo_job_tool import NZ_ROUTE_MAP, NZ_AIRPORT_ICAOS, EXPIRY_HOURS
+from src.tools.cargo_job_tool import EXPIRY_HOURS
 
 VALID_CARGO_TYPES = set(EXPIRY_HOURS.keys())
 
 # ── Europe sub-region mapping ─────────────────────────────────────────────────
-# Splits 21 European airports into 4 groups so each Claude call stays small.
-# Cross-sub-region routes are ALLOWED (all still within continental Europe).
+# Splits the European airports into groups so each Claude call stays small.
+# Routes are grouped by ORIGIN; any scheduled route is valid, whatever the
+# destination's region.
 EUROPE_ICAO_TO_SUBREG: dict[str, str] = {
     # UK & Ireland
     "EGAA": "Europe-UK", "EGNX": "Europe-UK", "EGPF": "Europe-UK",
     "EGPH": "Europe-UK", "EIDW": "Europe-UK", "EINN": "Europe-UK",
-    # North Europe (Scandinavia / Baltic)
+    # North Europe (Scandinavia / North Atlantic)
     "EKCH": "Europe-North", "ENGM": "Europe-North", "ESSA": "Europe-North",
+    "EKVG": "Europe-North",
     # Central Europe
     "EDDH": "Europe-Central", "EDDK": "Europe-Central", "EDDP": "Europe-Central",
-    "EPWA": "Europe-Central", "LOWW": "Europe-Central",
-    # South Europe
-    "LFBO": "Europe-South", "LGAV": "Europe-South", "LICJ": "Europe-South",
-    "LIRF": "Europe-South", "LPPT": "Europe-South",
-    "LTBJ": "Europe-South", "LTFJ": "Europe-South",
+    "EPWA": "Europe-Central", "LDZA": "Europe-Central",
+    # West Europe (France / Iberia)
+    "LFLL": "Europe-West", "LFMN": "Europe-West", "LPPT": "Europe-West",
+    "LPPR": "Europe-West", "LEBB": "Europe-West", "LECO": "Europe-West",
+    # South-East Europe (Italy / Greece / Turkey)
+    "LICJ": "Europe-South", "LIRF": "Europe-South", "LGAV": "Europe-South",
+    "LGHI": "Europe-South", "LGKR": "Europe-South", "LGMK": "Europe-South",
+    "LGRP": "Europe-South", "LGSK": "Europe-South", "LGSR": "Europe-South",
+    "LTAC": "Europe-South", "LTBJ": "Europe-South", "LTFJ": "Europe-South",
 }
 
 
@@ -93,20 +99,9 @@ def build_context(gc: GraphClient, dt: datetime) -> tuple[str, dict]:
             f"open_jobs:{open_j}  types:[{types}]  aircraft:[{ac}]"
         )
 
-    lines += ["", "=== VALID ROUTES BY REGION (CONNECTS edges) ==="]
+    lines += ["", "=== VALID ROUTES BY REGION (scheduled routes, grouped by origin) ==="]
     for reg, rset in sorted(routes_by_region.items()):
-        if reg == "Oceania":
-            continue   # NZ handled separately below
         lines.append(f"  {reg}: {', '.join(sorted(rset))}")
-
-    lines += [
-        "",
-        "=== NZ NETWORK — STRICT ROUTING ONLY ===",
-        "  Tier 2 RJ100 (max 12600kg, all cargo types): NZAA↔NZWN, NZWN↔NZCH, NZCH↔NZQN",
-        "  Tier 3a C208F (max 1600kg, all cargo types): NZAA→NZWR, NZAA→NZRO, NZAA→NZGS (+ reverse)",
-        "  Tier 3b Kodiak (max 300kg, all cargo types): NZQN→NZTL/NZMF/NZMI, NZCH→NZWS (+ reverse)",
-        "  ⚠ No route is valid in NZ unless listed above. Do not invent NZ routes.",
-    ]
 
     return "\n".join(lines), ap_index
 
@@ -146,8 +141,6 @@ def build_context_from_mcp(
         reg = ap_index.get(frm, {}).get("region", "?")
         if reg == "Europe":
             key = EUROPE_ICAO_TO_SUBREG.get(frm, "Europe-Other")
-        elif reg == "Oceania":
-            continue   # NZ handled via NZ NETWORK block
         else:
             key = reg
         routes_by_region.setdefault(key, set()).add(f"{frm}→{r['to']}")
@@ -169,18 +162,9 @@ def build_context_from_mcp(
             f"open_jobs:{open_j}  types:[{types}]  aircraft:[{ac}]"
         )
 
-    lines += ["", "=== VALID ROUTES BY REGION (CONNECTS edges) ==="]
+    lines += ["", "=== VALID ROUTES BY REGION (scheduled routes, grouped by origin) ==="]
     for reg, rset in sorted(routes_by_region.items()):
         lines.append(f"  {reg}: {', '.join(sorted(rset))}")
-
-    lines += [
-        "",
-        "=== NZ NETWORK — STRICT ROUTING ONLY ===",
-        "  Tier 2 RJ100 (max 12600kg, all cargo types): NZAA↔NZWN, NZWN↔NZCH, NZCH↔NZQN",
-        "  Tier 3a C208F (max 1600kg, all cargo types): NZAA→NZWR, NZAA→NZRO, NZAA→NZGS (+ reverse)",
-        "  Tier 3b Kodiak (max 300kg, all cargo types): NZQN→NZTL/NZMF/NZMI, NZCH→NZWS (+ reverse)",
-        "  ⚠ No route is valid in NZ unless listed above. Do not invent NZ routes.",
-    ]
 
     return "\n".join(lines), ap_index
 
@@ -201,19 +185,9 @@ def _split_by_region(full_context: str) -> dict[str, str]:
     current: str | None = None
     header_lines: list[str] = []
     in_header = True
-    nz_block: list[str] = []
-    in_nz = False
     in_routes = False
 
     for line in full_context.splitlines():
-        # ── NZ NETWORK block — capture verbatim for Oceania ──────────────────
-        if line.startswith("=== NZ NETWORK"):
-            in_nz = True
-            in_routes = False
-        if in_nz:
-            nz_block.append(line)
-            continue
-
         # ── VALID ROUTES section header ───────────────────────────────────────
         if "=== VALID ROUTES BY REGION" in line:
             in_routes = True
@@ -257,23 +231,25 @@ def _split_by_region(full_context: str) -> dict[str, str]:
         if current:
             regions[current].append(line)
 
-    # ── Append NZ block to Oceania; remind others to stay intra-regional ─────
-    nz_str = "\n".join(nz_block)
-    for region, lines in regions.items():
-        if region == "Oceania":
-            lines.append(nz_str)
-        else:
-            lines.append("\nReminder: Only intra-regional routes are valid.")
+    # ── Remind every region that only listed routes are valid ────────────────
+    for lines in regions.values():
+        lines.append("\nReminder: only the routes listed under VALID ROUTES are valid. "
+                     "A listed route may end in another region.")
 
     return {region: "\n".join(lines) for region, lines in regions.items()}
 
 
 # ── Job proposal validator ────────────────────────────────────────────────────
 
-def validate_job(job: dict, ap_index: dict) -> tuple[bool, str]:
+def validate_job(
+    job: dict,
+    ap_index: dict,
+    scheduled_routes: set[tuple[str, str]] | None = None,
+) -> tuple[bool, str]:
     """
     Returns (valid, reason).
-    Checks: airports known, same region, cargo type valid, NZ routing rules.
+    Checks: airports known, cargo type valid, and — when scheduled_routes is
+    given — that origin→destination is a scheduled route (CONNECTS edge).
     """
     o = job.get("origin_icao", "")
     d = job.get("dest_icao", "")
@@ -288,21 +264,7 @@ def validate_job(job: dict, ap_index: dict) -> tuple[bool, str]:
     if c not in VALID_CARGO_TYPES:
         return False, f"Invalid cargo type: {c}"
 
-    o_region = ap_index[o]["region"]
-    d_region = ap_index[d]["region"]
-    if o_region != d_region:
-        return False, f"Cross-region: {o}({o_region}) → {d}({d_region})"
-
-    # NZ strict routing
-    if o in NZ_AIRPORT_ICAOS or d in NZ_AIRPORT_ICAOS:
-        allowed = [r["icao"] for r in NZ_ROUTE_MAP.get(o, [])]
-        if d not in allowed:
-            return False, f"NZ routing violation: {o}→{d} not in route map"
-        # cargo type must match NZ rule
-        for r in NZ_ROUTE_MAP.get(o, []):
-            if r["icao"] == d and r.get("cargo_override"):
-                if c != r["cargo_override"]:
-                    return False, f"NZ cargo mismatch: {o}→{d} must be {r['cargo_override']}"
-                break
+    if scheduled_routes is not None and (o, d) not in scheduled_routes:
+        return False, f"Not a scheduled route: {o}→{d}"
 
     return True, "ok"

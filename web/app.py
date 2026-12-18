@@ -56,63 +56,36 @@ def infer_tier(distance_nm: float) -> str:
 
 
 def discover_routes(gc) -> list[dict]:
-    """Discover operational routes dynamically from cargo flows.
+    """Return the scheduled route network.
 
-    A route exists when:
-      - An active aircraft is stationed at the origin airport, AND
-      - At least one active CargoJob originates there and is destined for that airport.
+    Routes are the CONNECTS edges that scripts/seed_graph.py loads from
+    data/routes.json (generated from the Newsky schedule export).
 
-    NZ postal routes (pre-defined CONNECTS edges) are merged in so the
-    contractual postal network always appears even between cargo cycles.
-
-    Returns a list of dicts: {frm, to, distance_nm, tier, o_lat, o_lon, d_lat, d_lon}
+    Returns a list of dicts: {frm, to, distance_nm, tier, o_lat, o_lon,
+    d_lat, d_lon, flight_numbers, airframes, duration_min}
     """
-    # 1. Dynamic routes — cargo-flow derived (all regions)
-    dynamic = gc.query(
-        "MATCH (ac:Aircraft {status: 'active'})-[:STATIONED_AT]->(o:Airport) "
-        "MATCH (j:CargoJob)-[:ORIGINATES_AT]->(o) "
-        "WHERE j.status IN ['AVAILABLE', 'ASSIGNED'] "
-        "MATCH (j)-[:DESTINED_FOR]->(d:Airport) "
-        "WHERE d.icao <> o.icao "
-        "RETURN DISTINCT o.icao AS frm, o.lat AS o_lat, o.lon AS o_lon, "
-        "d.icao AS to, d.lat AS d_lat, d.lon AS d_lon"
-    )
-
-    # 2. NZ static postal/trunk CONNECTS edges (always include)
-    nz_static = gc.query(
+    rows = gc.query(
         "MATCH (o:Airport)-[c:CONNECTS]->(d:Airport) "
-        "WHERE o.icao STARTS WITH 'NZ' OR d.icao STARTS WITH 'NZ' "
         "RETURN o.icao AS frm, o.lat AS o_lat, o.lon AS o_lon, "
         "d.icao AS to, d.lat AS d_lat, d.lon AS d_lon, "
-        "c.distance_nm AS distance_nm, c.tier AS tier"
+        "c.distance_nm AS distance_nm, c.tier AS tier, "
+        "c.flight_numbers AS flight_numbers, c.airframes AS airframes, "
+        "c.duration_min AS duration_min"
     )
-
-    # Merge — keyed by (frm, to) so no duplicates
-    seen: dict[tuple, dict] = {}
-
-    for r in nz_static:
-        key = (r['frm'], r['to'])
-        seen[key] = {
+    routes = []
+    for r in rows:
+        dist = r['distance_nm'] or haversine_nm(r['o_lat'], r['o_lon'], r['d_lat'], r['d_lon'])
+        routes.append({
             'frm': r['frm'], 'to': r['to'],
             'o_lat': r['o_lat'], 'o_lon': r['o_lon'],
             'd_lat': r['d_lat'], 'd_lon': r['d_lon'],
-            'distance_nm': r['distance_nm'],
-            'tier': r['tier'],
-        }
-
-    for r in dynamic:
-        key = (r['frm'], r['to'])
-        if key not in seen:
-            dist = haversine_nm(r['o_lat'], r['o_lon'], r['d_lat'], r['d_lon'])
-            seen[key] = {
-                'frm': r['frm'], 'to': r['to'],
-                'o_lat': r['o_lat'], 'o_lon': r['o_lon'],
-                'd_lat': r['d_lat'], 'd_lon': r['d_lon'],
-                'distance_nm': dist,
-                'tier': infer_tier(dist),
-            }
-
-    return list(seen.values())
+            'distance_nm': dist,
+            'tier': r['tier'] or infer_tier(dist),
+            'flight_numbers': r['flight_numbers'] or [],
+            'airframes': r['airframes'] or [],
+            'duration_min': r['duration_min'],
+        })
+    return routes
 
 
 # ── Helper: Color by viability ─────────────────────────────────────────────────
@@ -181,7 +154,8 @@ def enrich_route(route, airport_map=None, gc=None):
             "WHERE j.status = 'AVAILABLE' "
             "RETURN j.cargo_type AS cargo_type, j.weight_kg AS weight_kg, "
             "coalesce(j.rate_jitter, 1.0) AS rate_jitter, "
-            "coalesce(j.demand_index, 50) AS demand_index",
+            "coalesce(j.demand_index, 50) AS demand_index, "
+            "j.contract_id AS contract_id",
             {"frm": frm, "to": to}
         )
 
@@ -202,8 +176,15 @@ def enrich_route(route, airport_map=None, gc=None):
                 origin_country=origin_cc,
                 dest_country=dest_cc,
             )
-            for j in job_rows
+            for j in job_rows if not j.get('contract_id')
         )
+        # Hourly-contract loads are priced by block hour for this aircraft
+        from src.tools.contracts import contract_by_id, contract_flight_revenue
+        for j in job_rows:
+            c = contract_by_id(j['contract_id']) if j.get('contract_id') else None
+            if c:
+                total_revenue += contract_flight_revenue(
+                    c, distance_nm, fuel_burn_kg_hr, airframe, origin_ap, dest_ap, j['weight_kg'])
         total_weight_kg = sum(j['weight_kg'] for j in job_rows)
         cargo_count     = len(job_rows)
 
@@ -273,7 +254,7 @@ def enrich_route(route, airport_map=None, gc=None):
 # ── API: /api/routes ───────────────────────────────────────────────────────────
 @app.route('/api/routes')
 def get_routes():
-    """Return all operational routes discovered from cargo flows + NZ postal CONNECTS."""
+    """Return all scheduled routes (from data/routes.json via CONNECTS edges)."""
     gc = GraphClient.get()
     try:
         airports = gc.query(
@@ -296,7 +277,7 @@ def get_routes():
 # ── API: /api/map ─────────────────────────────────────────────────────────────
 @app.route('/api/map')
 def get_map():
-    """Return GeoJSON FeatureCollection — routes discovered from cargo flows + NZ postal."""
+    """Return GeoJSON FeatureCollection of the scheduled route network."""
     gc = GraphClient.get()
     try:
         airports = gc.query(
@@ -396,24 +377,14 @@ def health():
         count = gc.query("MATCH (r:Airport) RETURN count(r) AS count")
         num_airports = count[0]['count'] if count else 0
         
-        # Dynamic route count: distinct O-D pairs with stationed aircraft + active cargo
-        route_rows = gc.query(
-            "MATCH (ac:Aircraft {status: 'active'})-[:STATIONED_AT]->(o:Airport) "
-            "MATCH (j:CargoJob)-[:ORIGINATES_AT]->(o) "
-            "WHERE j.status IN ['AVAILABLE', 'ASSIGNED'] "
-            "MATCH (j)-[:DESTINED_FOR]->(d:Airport) WHERE d.icao <> o.icao "
-            "RETURN count(DISTINCT [o.icao, d.icao]) AS cnt"
-        )
+        # Scheduled routes (CONNECTS edges loaded from data/routes.json)
+        route_rows = gc.query("MATCH ()-[c:CONNECTS]->() RETURN count(c) AS cnt")
         num_routes = route_rows[0]['cnt'] if route_rows else 0
-
-        nz_rows = gc.query("MATCH ()-[c:CONNECTS]->() RETURN count(c) AS cnt")
-        num_nz_connects = nz_rows[0]['cnt'] if nz_rows else 0
 
         return jsonify({
             'status': 'ok',
             'airports': num_airports,
-            'dynamic_routes': num_routes,
-            'nz_postal_connects': num_nz_connects,
+            'scheduled_routes': num_routes,
         })
     except Exception as e:
         logger.error(f"Health check failed: {e}")

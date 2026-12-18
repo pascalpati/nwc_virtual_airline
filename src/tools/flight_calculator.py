@@ -31,6 +31,7 @@ _COUNTRY_REGION: dict[str, str] = {
     "DK": "EU", "NO": "EU", "SE": "EU", "FI": "EU", "PL": "EU", "AT": "EU",
     "CH": "EU", "PT": "EU", "ES": "EU", "IT": "EU", "GR": "EU", "CZ": "EU",
     "SK": "EU", "HU": "EU", "RO": "EU", "HR": "EU", "TR": "EU",
+    "FO": "EU", "IS": "EU",   # Faroe Islands / Iceland — European lanes
     # Asia-Pacific (excl. NZ/AU)
     "JP": "ASIA", "CN": "ASIA", "HK": "ASIA", "TH": "ASIA", "SG": "ASIA",
     "KR": "ASIA", "MY": "ASIA", "IN": "ASIA", "PH": "ASIA", "TW": "ASIA",
@@ -41,19 +42,39 @@ _COUNTRY_REGION: dict[str, str] = {
 # Distance-tiered yield anchors (km, $/kg) for general_freight.
 # Keys are frozensets so (EU, US) == (US, EU).
 # Linear interpolation between anchors; nearest edge used if outside range.
+# Region-pair and default anchors are MARKET-AVERAGE yields (all commodities),
+# matching TYPE_MULTIPLIERS, which average ≈1.0 over a typical cargo mix.
+# (Originally set as general-freight yields; scaled by 1/0.85 on 2026-12-18
+# when general_freight moved to 0.85×, so general freight keeps its price.)
 _YIELD_ANCHORS: dict[frozenset, list[tuple[float, float]]] = {
-    frozenset({"US",    "US"   }): [(500, 0.70), (1000, 0.90), (2000, 1.15), (3000, 1.35), (4500, 1.50)],
-    frozenset({"EU",    "EU"   }): [(500, 0.70), (1000, 0.90), (2000, 1.05), (3000, 1.20), (3500, 1.30)],
-    frozenset({"ASIA",  "ASIA" }): [(500, 0.65), (1000, 0.82), (2000, 1.00), (3000, 1.15), (5000, 1.30)],
-    frozenset({"NZ_AU", "NZ_AU"}): [(200, 1.10), ( 700, 1.40), (1500, 1.70), (2500, 1.90)],
-    frozenset({"US",    "EU"   }): [(5500, 2.20), (6500, 2.45), (7500, 2.65), (8500, 2.80)],
-    frozenset({"US",    "ASIA" }): [(9000, 2.10), (10500, 2.40), (12000, 2.65), (13500, 2.80)],
-    frozenset({"US",    "NZ_AU"}): [(9000, 2.40), (11000, 2.65), (13000, 2.80), (14000, 2.90)],
-    frozenset({"EU",    "ASIA" }): [(6000, 2.10), ( 8000, 2.60), (10000, 3.00), (11500, 3.30)],
-    frozenset({"EU",    "NZ_AU"}): [(16000, 3.40), (18000, 3.70), (20000, 3.90), (22000, 4.10)],
-    frozenset({"ASIA",  "NZ_AU"}): [(4000, 1.70), ( 6000, 2.10), ( 8000, 2.40), (10000, 2.65)],
+    frozenset({"US",    "US"   }): [(500, 0.82), (1000, 1.06), (2000, 1.35), (3000, 1.59), (4500, 1.76)],
+    frozenset({"EU",    "EU"   }): [(500, 0.82), (1000, 1.06), (2000, 1.24), (3000, 1.41), (3500, 1.53)],
+    frozenset({"ASIA",  "ASIA" }): [(500, 0.76), (1000, 0.96), (2000, 1.18), (3000, 1.35), (5000, 1.53)],
+    frozenset({"NZ_AU", "NZ_AU"}): [(200, 1.29), ( 700, 1.65), (1500, 2.00), (2500, 2.24)],
+    frozenset({"US",    "EU"   }): [(5500, 2.59), (6500, 2.88), (7500, 3.12), (8500, 3.29)],
+    frozenset({"US",    "ASIA" }): [(9000, 2.47), (10500, 2.82), (12000, 3.12), (13500, 3.29)],
+    frozenset({"US",    "NZ_AU"}): [(9000, 2.82), (11000, 3.12), (13000, 3.29), (14000, 3.41)],
+    frozenset({"EU",    "ASIA" }): [(6000, 2.47), ( 8000, 3.06), (10000, 3.53), (11500, 3.88)],
+    frozenset({"EU",    "NZ_AU"}): [(16000, 4.00), (18000, 4.35), (20000, 4.59), (22000, 4.82)],
+    frozenset({"ASIA",  "NZ_AU"}): [(4000, 2.00), ( 6000, 2.47), ( 8000, 2.82), (10000, 3.12)],
 }
-_DEFAULT_ANCHORS: list[tuple[float, float]] = [(500, 0.70), (5000, 1.50), (15000, 3.00)]
+# Directional market rates for long-haul lanes (origin region, dest region).
+# Air cargo is strongly unbalanced: the headhaul out of Asia pays several
+# times the backhaul.  Anchored to 2024 spot averages:
+#   China→Europe ≈ $3.9-4.4/kg, HKG→Europe $4.2 (Feb) - $5.5 (Dec)  [Xeneta, TAC/BAI]
+#   Europe→NE Asia ≈ $1.4-1.6/kg                                    [Xeneta Apr 2024]
+#   Europe→N. America $1.8 (Feb) - $3.3 (Dec);  N. America→Europe ≈ $1.1 [Xeneta]
+#   Asia-Pacific→USA ≈ $5.2/kg (Jun 2024); US→Asia ≈ ¼ of eastbound  [Xeneta, S&P Global]
+# These take precedence over the symmetric region-pair table below.
+_DIRECTIONAL_ANCHORS: dict[tuple[str, str], list[tuple[float, float]]] = {
+    ("ASIA", "EU"):   [(6000, 3.60), ( 8000, 4.00), (10000, 4.30), (11500, 4.50)],
+    ("EU",   "ASIA"): [(6000, 1.30), ( 8000, 1.45), (10000, 1.55), (11500, 1.65)],
+    ("EU",   "US"):   [(5500, 2.00), ( 6500, 2.10), ( 7500, 2.25), ( 8500, 2.40)],
+    ("US",   "EU"):   [(5500, 1.00), ( 6500, 1.05), ( 7500, 1.10), ( 8500, 1.20)],
+    ("ASIA", "US"):   [(9000, 4.60), (10500, 5.00), (12000, 5.30), (13500, 5.50)],
+    ("US",   "ASIA"): [(9000, 1.20), (10500, 1.30), (12000, 1.40), (13500, 1.50)],
+}
+_DEFAULT_ANCHORS: list[tuple[float, float]] = [(500, 0.82), (5000, 1.76), (15000, 3.53)]
 
 # Legacy constants — kept for backward compatibility with any external callers.
 BASE_YIELD_USD_PER_KG: float          = 2.50
@@ -67,7 +88,8 @@ def _tiered_yield(origin_country: Optional[str], dest_country: Optional[str],
     """Return the interpolated general_freight yield ($/kg) for a given O-D pair and distance."""
     r_orig = _COUNTRY_REGION.get(origin_country or "", "OTHER")
     r_dest = _COUNTRY_REGION.get(dest_country  or "", "OTHER")
-    anchors = _YIELD_ANCHORS.get(frozenset({r_orig, r_dest}), _DEFAULT_ANCHORS)
+    anchors = (_DIRECTIONAL_ANCHORS.get((r_orig, r_dest))
+               or _YIELD_ANCHORS.get(frozenset({r_orig, r_dest}), _DEFAULT_ANCHORS))
     xs = [a[0] for a in anchors]
     ys = [a[1] for a in anchors]
     # Clamp to edge values outside anchor range
@@ -97,16 +119,24 @@ CRUISE_SPEED_KT: dict[str, int] = {
 }
 _DEFAULT_CRUISE_SPEED_KT = 450
 
+# Cargo-type multipliers on the lane's market rate.  Published rate indices
+# (TAC / Baltic, Xeneta) are averages across all commodities, so these are
+# balanced to average ≈1.0 over a typical airport's cargo mix: specialist
+# cargo earns a premium, plain general freight and mail sit below the index.
+# Perishables are bulk, low-yield air cargo (fruit, flowers) — no premium.
+# Fresh salmon is the exception: high value per kg, sold fresh within days of
+# harvest, so exporters pay for speed and cold chain (Faroe/Norway → EU, Asia).
 TYPE_MULTIPLIERS: dict[str, float] = {
-    "pharmaceuticals":  2.50,
-    "dangerous_goods":  2.00,
-    "perishables":      1.75,
-    "outsize_heavy":    1.50,
-    "express_courier":  1.40,
-    "ecommerce":        1.20,
-    "automotive_parts": 1.10,
-    "general_freight":  1.00,
-    "mail_postal":      0.80,
+    "pharmaceuticals":  2.00,
+    "dangerous_goods":  1.60,
+    "outsize_heavy":    1.30,
+    "express_courier":  1.25,
+    "fresh_salmon":     1.35,
+    "ecommerce":        1.00,
+    "perishables":      0.95,
+    "automotive_parts": 0.95,
+    "general_freight":  0.85,
+    "mail_postal":      0.75,
 }
 
 
@@ -326,8 +356,19 @@ def max_payload_kg(
     oew_kg:            Optional[int],
     mzfw_kg:           Optional[int],
     fallback_max_kg:   Optional[int] = None,
+    range_nm:          Optional[int] = None,
+    fuel_capacity_kg:  Optional[int] = None,
+    origin_airport:    Optional[dict] = None,
+    dest_airport:      Optional[dict] = None,
 ) -> int:
     """Distance/fuel-based maximum payload for one flight leg.
+
+    When range_nm (range at max payload) is given, the payload comes from the
+    aircraft's payload-range curve (src/tools/payload_range.py), which is
+    calibrated to that published range and respects tank capacity.  When the
+    origin/destination airport dicts are given, take-off and landing limits
+    for high, hot or short-runway airports are applied too.  The
+    simpler weight formula below is only used when range_nm is missing.
 
     Formula:  Actual Max Cargo = min(MTOW_Limit, MLW_Limit, Structural_Limit)
 
@@ -364,6 +405,16 @@ def max_payload_kg(
     Returns:
         Maximum carriable payload in kg for this specific route, as an integer ≥ 0.
     """
+    if range_nm and mtow_kg and mzfw_kg and oew_kg and fuel_burn_kg_hr:
+        from src.tools.payload_range import payload_at, airport_limits
+        ac = {"range_nm": range_nm, "fuel_capacity_kg": fuel_capacity_kg,
+              "fuel_burn_kg_hr": fuel_burn_kg_hr, "mtow_kg": mtow_kg, "airframe_icao": airframe_icao,
+              "mlw_kg": mlw_kg, "oew_kg": oew_kg, "mzfw_kg": mzfw_kg}
+        lim = airport_limits(ac, origin_airport, dest_airport)
+        p = payload_at(ac, distance_nm, lim["tow_limit_kg"], lim["ldw_limit_kg"])
+        if p is not None:
+            return p
+
     speed_kt        = CRUISE_SPEED_KT.get(airframe_icao, _DEFAULT_CRUISE_SPEED_KT)
     block_hrs       = distance_nm / speed_kt + 0.5
     trip_fuel_kg    = fuel_burn_kg_hr * block_hrs

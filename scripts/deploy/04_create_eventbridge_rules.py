@@ -5,8 +5,10 @@ Schedules:
   - nwc-cargo-cycle-schedule   : every 6 hours (00:00, 06:00, 12:00, 18:00 UTC)
   - nwc-job-expiry-schedule    : daily at 00:05 UTC
   - nwc-cargo-agent-schedule   : every 6 hours (00:02 UTC offset)
-                                  4 targets → same Lambda, different region payload
-                                  EventBridge fires all 4 asynchronously in parallel.
+                                  5 targets → same Lambda, different region payload
+                                  EventBridge fires all 5 asynchronously in parallel.
+                                  (EventBridge allows at most 5 targets per rule, so
+                                  the smaller regions share one target.)
 
 Run:
     python scripts/deploy/04_create_eventbridge_rules.py
@@ -40,20 +42,21 @@ SIMPLE_RULES = [
     },
 ]
 
-# ── Agent rule: one rule → 4 parallel regional Lambda targets ─────────────────
-# EventBridge invokes Lambda asynchronously (InvocationType=Event) — all 4
+# ── Agent rule: one rule → 5 parallel regional Lambda targets ─────────────────
+# EventBridge invokes Lambda asynchronously (InvocationType=Event) — all 5
 # targets fire simultaneously.  Each target's "Input" completely replaces the
 # event payload received by the Lambda, injecting the region to process.
 AGENT_RULE = {
     "name":        "nwc-cargo-agent-schedule",
     "schedule":    "cron(2 0,6,12,18 * * ? *)",   # 2 min after the cycle rule
-    "description": "Trigger NWC cargo agent — 4 regional invocations in parallel",
+    "description": "Trigger NWC cargo agent — 5 regional invocations in parallel",
     "function":    "nwc-cargo-agent",
     "targets": [
         {"id": "agent-europe",        "region": "Europe"},
         {"id": "agent-north-america", "region": "North America"},
         {"id": "agent-asia",          "region": "Asia"},
         {"id": "agent-oceania",       "region": "Oceania"},
+        {"id": "agent-me-af-sa",      "region": "Middle East,Africa,South America"},
     ],
 }
 
@@ -61,13 +64,14 @@ AGENT_RULE = {
 FLIGHT_AGENT_RULE = {
     "name":        "nwc-flight-agent-schedule",
     "schedule":    "cron(10 0,6,12,18 * * ? *)",
-    "description": "Trigger NWC flight planning agent — 4 regional invocations in parallel",
+    "description": "Trigger NWC flight planning agent — 5 regional invocations in parallel",
     "function":    "nwc-flight-agent",
     "targets": [
         {"id": "flight-europe",        "region": "Europe"},
         {"id": "flight-north-america", "region": "North America"},
         {"id": "flight-asia",          "region": "Asia"},
         {"id": "flight-oceania",       "region": "Oceania"},
+        {"id": "flight-me-af-sa",      "region": "Middle East,Africa,South America"},
     ],
 }
 
@@ -155,5 +159,5 @@ if __name__ == "__main__":
     print("All schedules active.")
     print()
     print(":00  nwc-cargo-cycle      rule-based job generation")
-    print(":02  nwc-cargo-agent      LLM generates additional jobs  (4 regions, ~90s each)")
-    print(":10  nwc-flight-agent     LLM plans flights from job pool (4 regions, ~90s each)")
+    print(":02  nwc-cargo-agent      LLM generates additional jobs  (5 region groups, ~90s each)")
+    print(":10  nwc-flight-agent     LLM plans flights from job pool (5 region groups, ~90s each)")

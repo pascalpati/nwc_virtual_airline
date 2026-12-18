@@ -42,7 +42,7 @@ LAMBDA_PY_VER    = "3.12"
 SRC_DIRS = ["src"]
 
 # Explicit files to include from root
-SRC_FILES = []
+SRC_FILES = ["data/contracts.json"]   # read by src/tools/contracts.py
 
 
 def clean():
@@ -83,6 +83,7 @@ def copy_source():
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".venv"))
         print(f"✅ Copied: {d}/")
     for f in SRC_FILES:
+        (BUILD / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / f, BUILD / f)
 
 

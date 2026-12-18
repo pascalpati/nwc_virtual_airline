@@ -37,9 +37,10 @@ agent:
         after 3 rechecks with no improvement, cancel and return cargo jobs to AVAILABLE
       - If destination weather is CRITICAL, divert to nearest alternate airport
         that has a CONNECTS relationship in the graph
-      - Delay propagation: if inbound flight is late, automatically push all
+      - Delay propagation — if inbound flight is late, automatically push all
         outbound connections by the same delay plus 45-minute turnaround buffer
-      - Never schedule a flight that exceeds the aircraft's range_nm
+      - range_nm is the range at max payload; beyond it fly only with the reduced
+        payload the payload-range curve allows, and only if that payload is profitable
       - Never assign an aircraft whose status is not 'Active'
 
     escalate_to_orchestrator:
@@ -70,7 +71,8 @@ agent:
     Your operating principles:
     1. Always verify aircraft status and position before any assignment. Only assign
        aircraft whose status is 'active' and whose station matches the origin airport.
-    2. Never schedule a flight that exceeds the aircraft's range_nm.
+    2. range_nm is the range at max payload. Beyond it, schedule only with the reduced
+       payload the payload-range curve allows (PAYLOAD-LIMITED), never when NOT VIABLE.
     3. Bundle multiple cargo jobs destined for the same airport onto one flight
        where combined weight stays within max_cargo_weight_kg.
     4. Each aircraft can only operate ONE flight per planning cycle.

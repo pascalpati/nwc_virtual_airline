@@ -36,50 +36,20 @@ agent:
     spawn_frequency:
       - Jobs per 6-hour cycle = round(cargo_demand_index / 10) clamped to min 1, max 15
       - Hub (EGNX) receives a 1.25x multiplier on top of its index-derived count
-      - nz_hub airports (NZAA, NZWN, NZCH, NZQN) generate all cargo types from their typical_cargo_types list; max 4 per cycle
-      - postal_route airports generate all cargo types from their typical_cargo_types list; max 2 per cycle
 
     origin_destination_pairing:
-      - Origin must be an airport where NWC has a stationed aircraft
-      - Destination must be a reachable airport in the NWC network (graph CONNECTS edge)
+      - Origin → destination must be a scheduled route (a graph CONNECTS edge,
+        loaded from data/routes.json — the enabled Newsky schedules)
+      - Any airport with a scheduled departure can originate cargo, whether or
+        not an aircraft is stationed there; routes may cross regions
       - Prefer pairings where both endpoints share a typical_cargo_types value
       - Transatlantic and intercontinental O-D pairs require a wide-body (max_acft_code E or F)
-
-    nz_network_routing:
-      # Tier 1 — International trunk (MD-11F / B777F)
-      # Long-haul aircraft bring consolidated cargo into the NZ gateway.
-      # The NZ route requires two intercontinental legs via an Asia tech-stop.
-      - EGNX → RJTT or VTBS (MD-11F, ~5,500 nm) → NZAA (MD-11F, ~5,400 nm)
-      - Jobs destined for any NZ airport are consolidated at NZAA before onward dispatch
-
-      # Tier 2 — NZ inter-island trunk (RJ100 QT)
-      # RJ100 shuttles cargo between the four main NZ nodes in sequence.
-      - RJ100 eligible routes: NZAA↔NZWN, NZWN↔NZCH, NZCH↔NZQN
-      - RJ100 NZ 1 (base: NZAA) primary sectors: NZAA↔NZWN
-      - RJ100 NZ 2 (base: NZCH) primary sectors: NZWN↔NZCH and NZCH↔NZQN
-      - RJ100 max payload 12,600 kg; max range 1,490 nm; code D airports minimum
-      - Never assign RJ100 to feeder strips (postal_route airports)
-
-      # Tier 3a — North Island feeder (C208F Caravan)
-      # C208F operates short feeder hops from the two North Island nz_hub nodes.
-      - C208F base: NZWR (Whangarei); feeder hub: NZAA only
-      - C208F eligible routes: NZAA→NZWR, NZAA→NZRO, NZAA→NZGS
-      - C208F max payload 1,600 kg; max sector 300 nm; all cargo types from destination's typical_cargo_types
-      - Never assign C208F to South Island airports or any airport with max_acft_code > C
-
-      # Tier 3b — South Island feeder (Kodiak 100)
-      # Kodiak operates STOL hops from the two South Island nz_hub nodes.
-      - Kodiak base: NZQN (Queenstown); feeder hubs: NZCH and NZQN
-      - Kodiak eligible routes: NZCH→NZWS, NZQN→NZTL, NZQN→NZMF, NZQN→NZMI
-      - Kodiak max payload 300 kg; max sector 200 nm; all cargo types from destination's typical_cargo_types
-      - Only aircraft eligible for NZMI (code A, unpaved strip)
-      - Never assign Kodiak to North Island airports or any paved airport requiring code B+
 
     cargo_constraints:
       - Assign cargo_type only from the destination airport's typical_cargo_types list
       - If airport.cargo_terminal is false: only mail_postal jobs are generated
       - If airport.dangerous_goods is false: never generate dangerous_goods jobs
-      - If airport.cold_chain is false: never generate pharmaceuticals or perishables jobs
+      - If airport.cold_chain is false: never generate pharmaceuticals, perishables or fresh_salmon jobs
       - Shipment weight must not exceed the max payload of the smallest eligible aircraft
 
     weight_and_volume:
@@ -87,6 +57,7 @@ agent:
       - express_courier:    weight 100–8000  kg,  volume 1–60  m³
       - mail_postal:        weight 50–2000   kg,  volume 1–20  m³
       - perishables:        weight 500–20000 kg,  volume 5–150 m³  (cold_chain required)
+      - fresh_salmon:       weight 2000–20000 kg, volume 5–80  m³  (cold_chain required; Faroe Islands)
       - pharmaceuticals:    weight 100–5000  kg,  volume 1–40  m³  (cold_chain required)
       - ecommerce:          weight 200–12000 kg,  volume 2–100 m³
       - automotive_parts:   weight 2000–60000 kg, volume 20–400 m³
@@ -104,15 +75,17 @@ agent:
       - distance_premium_per_kg_nm: 0.0008 USD  # small long-haul uplift
       - yield_per_kg: base_yield_per_kg + distance_premium_per_kg_nm × distance_nm
       - cargo_type_multipliers:
-          pharmaceuticals:  2.50
-          dangerous_goods:  2.00
-          perishables:      1.75
-          outsize_heavy:    1.50
-          express_courier:  1.40
-          ecommerce:        1.20
-          automotive_parts: 1.10
-          mail_postal:      0.80
-          general_freight:  1.00
+          # same values as TYPE_MULTIPLIERS in src/tools/flight_calculator.py
+          pharmaceuticals:  2.00
+          dangerous_goods:  1.60
+          fresh_salmon:     1.35
+          outsize_heavy:    1.30
+          express_courier:  1.25
+          ecommerce:        1.00
+          perishables:      0.95
+          automotive_parts: 0.95
+          general_freight:  0.85
+          mail_postal:      0.75
       - demand_bonus: if cargo_demand_index > 85, apply +10% to revenue
       - revenue = weight_kg × yield_per_kg × type_multiplier × demand_bonus
 
@@ -175,8 +148,8 @@ agent:
     4. Weight and volume are drawn from log-normal distributions. The mean weight
        for an airport is derived from annual_cargo_tonnes / 8760 (hourly rate).
        Standard deviation = 0.6 × mean. Clamp to the type's defined range.
-    5. Postal-route airports (node_role: postal_route) carry NWC's New Zealand
-       feeder cargo. Generate jobs from each airport's typical_cargo_types list.
+    5. Only generate jobs on scheduled routes (CONNECTS edges). Never invent
+       routes; the schedule in data/routes.json is the source of truth.
     6. Expire jobs older than 48 hours. Log every expiry. Never leave ghost jobs
        in AVAILABLE status beyond their window.
     7. Write every new CargoJob node to Neo4j before reporting success.

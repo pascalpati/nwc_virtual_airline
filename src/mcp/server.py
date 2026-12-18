@@ -43,6 +43,20 @@ def _gc():
 
 # ── Query tools ───────────────────────────────────────────────────────────────
 
+# Airport fields the payload-range viability check needs (cargo mix, costs,
+# and take-off / landing performance inputs).
+_AIRPORT_ECON_FIELDS = (
+    "ap.country_code AS country_code, ap.cargo_demand_index AS cargo_demand_index, "
+    "ap.typical_cargo_types AS typical_cargo_types, ap.cargo_terminal AS cargo_terminal, "
+    "ap.cold_chain AS cold_chain, ap.dangerous_goods AS dangerous_goods, "
+    "ap.is_hub AS is_hub, ap.fuel_price_usd_per_kg AS fuel_price_usd_per_kg, "
+    "ap.landing_fee_usd_per_tonne_mtow AS landing_fee_usd_per_tonne_mtow, "
+    "ap.handling_rate_usd_per_kg AS handling_rate_usd_per_kg, "
+    "ap.elevation_ft AS elevation_ft, ap.longest_runway_ft AS longest_runway_ft, "
+    "ap.monthly_max_temp_c AS monthly_max_temp_c, ap.terrain_limited AS terrain_limited"
+)
+
+
 @mcp.tool()
 def query_airports(region: Optional[str] = None) -> str:
     """Return airports with current open cargo job counts and demand indices.
@@ -66,7 +80,11 @@ def query_airports(region: Optional[str] = None) -> str:
             "ap.country_code AS country_code, "
             "ap.fuel_price_usd_per_kg AS fuel_price_usd_per_kg, "
             "ap.landing_fee_usd_per_tonne_mtow AS landing_fee_usd_per_tonne_mtow, "
-            "ap.handling_rate_usd_per_kg AS handling_rate_usd_per_kg "
+            "ap.handling_rate_usd_per_kg AS handling_rate_usd_per_kg, "
+            "ap.cargo_terminal AS cargo_terminal, ap.cold_chain AS cold_chain, "
+            "ap.dangerous_goods AS dangerous_goods, ap.is_hub AS is_hub, "
+            "ap.elevation_ft AS elevation_ft, ap.longest_runway_ft AS longest_runway_ft, "
+            "ap.monthly_max_temp_c AS monthly_max_temp_c, ap.terrain_limited AS terrain_limited "
             "ORDER BY ap.region, ap.icao",
             params,
         )
@@ -77,7 +95,7 @@ def query_airports(region: Optional[str] = None) -> str:
 
 @mcp.tool()
 def query_routes(region: Optional[str] = None) -> str:
-    """Return valid CONNECTS routes between airports.
+    """Return the scheduled routes (CONNECTS edges, loaded from data/routes.json).
 
     Args:
         region: Filter by origin airport region. If omitted, returns all routes.
@@ -87,9 +105,11 @@ def query_routes(region: Optional[str] = None) -> str:
         where  = "WHERE o.region = $region " if region else ""
         params = {"region": region} if region else {}
         rows = gc.query(
-            "MATCH (o:Airport)-[:CONNECTS]->(d:Airport) "
+            "MATCH (o:Airport)-[r:CONNECTS]->(d:Airport) "
             f"{where}"
-            "RETURN o.icao AS frm, d.icao AS to, o.region AS region "
+            "RETURN o.icao AS frm, d.icao AS to, o.region AS region, "
+            "d.region AS dest_region, r.airframes AS airframes, "
+            "r.flight_numbers AS flight_numbers, r.duration_min AS duration_min "
             "ORDER BY o.region, o.icao",
             params,
         )
@@ -106,7 +126,8 @@ def query_aircraft() -> str:
         rows = gc.query(
             "MATCH (ac:Aircraft {status:'active'})-[:STATIONED_AT]->(ap:Airport) "
             "RETURN ap.icao AS station, ac.name AS name, ac.airframe_icao AS airframe, "
-            "ac.range_nm AS range_nm, ac.max_cargo_weight_kg AS max_kg, "
+            "ac.home_base_icao AS home_base_icao, ac.newsky_code AS newsky_code, "
+            "ac.range_nm AS range_nm, ac.fuel_capacity_kg AS fuel_capacity_kg, ac.max_cargo_weight_kg AS max_kg, "
             "ac.fuel_burn_kg_hr AS fuel_burn_kg_hr, "
             "ac.mtow_kg AS mtow_kg, ac.mlw_kg AS mlw_kg, "
             "ac.oew_kg AS oew_kg, ac.mzfw_kg AS mzfw_kg "
@@ -144,6 +165,7 @@ def query_available_jobs(origin_icao: Optional[str] = None) -> str:
             "RETURN cj.job_id AS job_id, cj.cargo_type AS cargo_type, "
             "cj.weight_kg AS weight_kg, cj.revenue_usd AS revenue_usd, "
             "cj.priority AS priority, "
+            "cj.contract_id AS contract_id, cj.description AS description, "
             "coalesce(cj.rate_jitter, 1.0) AS rate_jitter, "
             "coalesce(cj.demand_index, 50) AS demand_index, "
             "o.icao AS origin_icao, o.region AS region, "
@@ -174,7 +196,7 @@ def generate_cargo_job(
     Args:
         origin_icao: ICAO code of the origin airport (e.g. 'EGNX').
         dest_icao:   ICAO code of the destination airport (e.g. 'EDDK').
-        cargo_type:  One of: perishables, pharmaceuticals, express_courier,
+        cargo_type:  One of: perishables, fresh_salmon, pharmaceuticals, express_courier,
                      general_freight, ecommerce, automotive_parts,
                      dangerous_goods, mail_postal, outsize_heavy.
         run_id:      UUID string identifying the current agent run.
@@ -191,7 +213,9 @@ def generate_cargo_job(
             "ap.node_role AS node_role, ap.cargo_demand_index AS cargo_demand_index, "
             "ap.typical_cargo_types AS typical_cargo_types, "
             "ap.annual_cargo_tonnes AS annual_cargo_tonnes, "
-            "ap.lat AS lat, ap.lon AS lon",
+            "ap.lat AS lat, ap.lon AS lon, "
+            "ap.elevation_ft AS elevation_ft, ap.longest_runway_ft AS longest_runway_ft, "
+            "ap.monthly_max_temp_c AS monthly_max_temp_c, ap.terrain_limited AS terrain_limited",
             {"icaos": [origin_icao, dest_icao]},
         )
         ap_map = {r["icao"]: dict(r) for r in rows}
@@ -201,8 +225,15 @@ def generate_cargo_job(
         if dest_icao not in ap_map:
             return json.dumps({"success": False, "error": f"Unknown airport: {dest_icao}"})
 
+        scheduled = gc.query(
+            "MATCH (:Airport {icao:$o})-[:CONNECTS]->(:Airport {icao:$d}) RETURN count(*) AS n",
+            {"o": origin_icao, "d": dest_icao},
+        )[0]["n"] > 0
         proposal = {"origin_icao": origin_icao, "dest_icao": dest_icao, "cargo_type": cargo_type}
-        valid, reason = validate_job(proposal, ap_map)
+        valid, reason = validate_job(
+            proposal, ap_map,
+            scheduled_routes={(origin_icao, dest_icao)} if scheduled else set(),
+        )
         if not valid:
             return json.dumps({"success": False, "error": reason})
 
@@ -213,7 +244,7 @@ def generate_cargo_job(
 
         ac_rows = gc.query(
             "MATCH (ac:Aircraft {status:'active'})-[:STATIONED_AT]->(ap:Airport {icao:$icao}) "
-            "RETURN ac.airframe_icao AS airframe, ac.range_nm AS range_nm, "
+            "RETURN ac.airframe_icao AS airframe, ac.range_nm AS range_nm, ac.fuel_capacity_kg AS fuel_capacity_kg, "
             "ac.fuel_burn_kg_hr AS burn, ac.max_cargo_weight_kg AS structural_max, "
             "ac.mtow_kg AS mtow_kg, ac.mlw_kg AS mlw_kg, "
             "ac.oew_kg AS oew_kg, ac.mzfw_kg AS mzfw_kg",
@@ -221,8 +252,6 @@ def generate_cargo_job(
         )
         weight_cap: Optional[int] = None
         for ac in ac_rows:
-            if ac["range_nm"] and ac["range_nm"] < distance_nm:
-                continue  # aircraft can't reach destination
             if not ac["burn"]:
                 continue
             cap = max_payload_kg(
@@ -234,7 +263,13 @@ def generate_cargo_job(
                 oew_kg          = ac["oew_kg"],
                 mzfw_kg         = ac["mzfw_kg"],
                 fallback_max_kg = ac["structural_max"],
+                range_nm        = ac["range_nm"],
+                fuel_capacity_kg= ac["fuel_capacity_kg"],
+                origin_airport  = o,
+                dest_airport    = d,
             )
+            if cap <= 0:
+                continue  # beyond this aircraft's ferry range
             if weight_cap is None or cap < weight_cap:
                 weight_cap = cap
 
@@ -381,7 +416,14 @@ def create_planned_flight(
     Validates (and rejects with a clear error if any fail):
       1. Aircraft exists, is active, and is stationed at origin_icao.
       2. Aircraft does not already have a PLANNED flight this cycle.
-      3. Route distance_nm <= aircraft range_nm.
+      3. origin→dest is a scheduled route (CONNECTS edge from data/routes.json)
+         and, where the schedule names specific aircraft types, the aircraft
+         is one of them.
+      4. Route is within the aircraft's payload-range curve: full payload up to
+         range_nm, reduced payload beyond it (or at high/hot/short-runway
+         airports) only while that payload pays for the flight (>= 120% of
+         break-even) — or when the leg is a backhaul toward the aircraft's
+         home base.
       4. All job_ids are AVAILABLE CargoJob nodes.
       5. Sum of job weights <= aircraft max_cargo_weight_kg.
 
@@ -397,6 +439,8 @@ def create_planned_flight(
     """
     from src.tools.flight_tool import create_flight
     from src.tools.flight_calculator import haversine_nm, max_payload_kg
+    from src.tools.payload_range import route_capability
+    from src.tools.routes import allowed_types
 
     gc = _gc()
     try:
@@ -404,7 +448,8 @@ def create_planned_flight(
         ac_rows = gc.query(
             "MATCH (ac:Aircraft {name:$name, status:'active'})-[:STATIONED_AT]->(ap:Airport) "
             "RETURN ap.icao AS station, ac.airframe_icao AS airframe, "
-            "ac.range_nm AS range_nm, ac.max_cargo_weight_kg AS max_kg, "
+            "ac.newsky_code AS newsky_code, ac.home_base_icao AS home_base_icao, "
+            "ac.range_nm AS range_nm, ac.fuel_capacity_kg AS fuel_capacity_kg, ac.max_cargo_weight_kg AS max_kg, "
             "ac.fuel_burn_kg_hr AS fuel_burn_kg_hr, "
             "ac.mtow_kg AS mtow_kg, ac.mlw_kg AS mlw_kg, "
             "ac.oew_kg AS oew_kg, ac.mzfw_kg AS mzfw_kg",
@@ -431,7 +476,8 @@ def create_planned_flight(
         # 3. Look up airport coordinates
         ap_rows = gc.query(
             "MATCH (ap:Airport) WHERE ap.icao IN $icaos "
-            "RETURN ap.icao AS icao, ap.lat AS lat, ap.lon AS lon",
+            "RETURN ap.icao AS icao, ap.lat AS lat, ap.lon AS lon, "
+            f"{_AIRPORT_ECON_FIELDS}",
             {"icaos": [origin_icao, dest_icao]},
         )
         ap_map = {r["icao"]: dict(r) for r in ap_rows}
@@ -439,13 +485,52 @@ def create_planned_flight(
             return json.dumps({"success": False,
                                "error": f"Unknown airport: {origin_icao} or {dest_icao}"})
 
-        # 4. Range check (skip when range_nm is not populated — data-gap guard)
+        # 3b. Must be a scheduled route flown by an allowed aircraft type
+        #     (explicit codes, or Newsky groups expanded via AIRFRAME_GROUPS).
+        route = gc.query(
+            "MATCH (:Airport {icao:$o})-[r:CONNECTS]->(:Airport {icao:$d}) "
+            "RETURN r.airframes AS airframes",
+            {"o": origin_icao, "d": dest_icao},
+        )
+        if not route:
+            return json.dumps({"success": False,
+                               "error": f"{origin_icao}→{dest_icao} is not a scheduled route"})
+        allowed = route[0]["airframes"] or []
+        if allowed and ac.get("newsky_code") not in allowed_types(allowed):
+            return json.dumps({"success": False,
+                               "error": (f"{origin_icao}→{dest_icao} is scheduled for "
+                                         f"{', '.join(allowed)} only; '{aircraft_name}' is "
+                                         f"{ac.get('newsky_code')}")})
+
+        # 4. Payload-range check.  range_nm is the range at MAX payload; beyond it
+        #    the aircraft may still fly with a reduced load if that load pays
+        #    for the flight (src/tools/payload_range.py).
         o, d = ap_map[origin_icao], ap_map[dest_icao]
         distance_nm = haversine_nm(o["lat"], o["lon"], d["lat"], d["lon"])
-        if ac["range_nm"] is not None and distance_nm > ac["range_nm"]:
+        capability = route_capability({**ac, "airframe_icao": ac["airframe"]}, distance_nm, o, d)
+        if capability["status"] == "out_of_range":
             return json.dumps({"success": False,
-                               "error": (f"Route {distance_nm:.0f}nm exceeds "
-                                         f"'{aircraft_name}' range {ac['range_nm']}nm")})
+                               "error": (f"Route {distance_nm:.0f}nm is beyond "
+                                         f"'{aircraft_name}' ferry range")})
+        # A leg that does not pay is still allowed as a BACKHAUL: the aircraft
+        # is away from its home base and this leg takes it closer to home.
+        toward_home = False
+        home_icao = ac.get("home_base_icao")
+        if capability["status"] == "uneconomic" and home_icao and home_icao != origin_icao:
+            home_row = gc.query("MATCH (ap:Airport {icao:$i}) RETURN ap.lat AS lat, ap.lon AS lon",
+                                {"i": home_icao})
+            if home_row:
+                h = home_row[0]
+                toward_home = dest_icao == home_icao or (
+                    haversine_nm(d["lat"], d["lon"], h["lat"], h["lon"])
+                    < haversine_nm(o["lat"], o["lon"], h["lat"], h["lon"]))
+        if capability["status"] == "uneconomic" and not toward_home:
+            return json.dumps({"success": False,
+                               "error": (f"Route {distance_nm:.0f}nm is beyond '{aircraft_name}' "
+                                         f"max-payload range ({ac['range_nm']}nm); the "
+                                         f"{capability['max_payload_kg']}kg it can still carry is "
+                                         f"below 120% of break-even "
+                                         f"({capability.get('breakeven_kg')}kg)")})
 
         # 5. Validate jobs are AVAILABLE and within weight capacity
         job_rows = gc.query(
@@ -474,6 +559,10 @@ def create_planned_flight(
             oew_kg          = ac["oew_kg"],
             mzfw_kg         = ac["mzfw_kg"],
             fallback_max_kg = ac["max_kg"],
+            range_nm        = ac["range_nm"],
+            fuel_capacity_kg= ac["fuel_capacity_kg"],
+            origin_airport  = o,
+            dest_airport    = d,
         )
         if total_weight > route_max_kg:
             return json.dumps({"success": False,
