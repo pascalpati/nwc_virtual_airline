@@ -347,6 +347,57 @@ TASK 11 — MCP SERVER (src/mcp/)                                    [ ] PENDING
   11.11 [ ] Create tests/test_mcp_tools.py — Unit tests for all MCP tools
             using mocked Neo4j, AWS, and HTTP responses
 
+--------------------------------------------------------------------------------
+TASK 12 — FLEET BASES vs SCHEDULED ROUTES (found 2026-12-18)       [ ] PENDING
+--------------------------------------------------------------------------------
+  Found with visualisation/local_map.py (July cycle, seed 42): only 11 of the
+  25 active aircraft get a flight. data/routes.json only allows certain
+  aircraft types per route (Newsky airframe groups), and several aircraft are
+  based where no route from their base allows their type, so they can never
+  be planned.
+
+  GAP A — aircraft with NO route for their type from their base (8):
+    Avro RJ100 QT   RJ1HQT  EGNX   (EGNX routes allow B738F/B772F/MD11F)
+    B77F EU 2       B772F   LPPT   (LPPT routes allow B738F/MD11F)
+    B77F EU 5       B772F   LGAV   (LGAV routes allow B738F/MD11F/RJ1HQT)
+    B77F EU 6       B772F   ESSA   (ESSA routes allow B738F only)
+    B77F US 2       B772F   KLAS   (KLAS routes allow B738F only)
+    MD-11 GE EU1    MD11F   EGPH   (EGPH routes allow B738F only)
+    MD-11 GE EU3    MD11F   LFLL   (LFLL routes allow B738F only)
+    MD-11 US 2      MD11F   CYYZ   (CYYZ routes allow B738F only)
+
+  GAP B — contracts with no aircraft based where they fly:
+    - GR-POST-ISL-01 (Athens island mail): the RJ100 is at EGNX, not LGAV;
+      no 737 at LGAV for the Corfu/Rhodes legs.
+    - BOL-SALUD-01 (La Paz airlift): needs a B738F; none is based in South
+      America (737 bases: EDDP, EGNX, ENGM, KBOS, KLAS, LIRF, RJTT).
+
+  GAP C — thin cargo per cycle for widebodies:
+    One cycle (2 jobs per route plus hub bonus) fills a 777F/MD-11 only about
+    30-55%, so many widebody options lose money even before backhauls
+    (e.g. LTFJ->OMDB -$39k, EDDK->LPPT -$18k).
+
+  12.1 [ ] For each Gap A aircraft decide: move its base (fleet.json
+            station_icao) to an airport whose routes allow its type, OR add
+            its type to the routes from its current base in Newsky and re-run
+            scripts/import_newsky_schedules.py. Moving bases is the cheaper
+            fix where the routes are narrowbody-sized (ESSA, KLAS, EGPH, LFLL,
+            CYYZ).
+  12.2 [ ] Base the RJ100 at LGAV (and/or a 737) so the Greek postal
+            contract can be flown.
+  12.3 [ ] Base a B738F at SKBO or SEQM (or reassign one) for the Bolivian
+            contract; check the 737 still has other work from there.
+  12.4 [ ] Tune cargo volume for widebody routes: more or larger jobs per
+            cycle on routes allowing B772F/MD11F (cargo_job_tool.run_cycle /
+            WEIGHT_RANGES), so typical loads reach ~65-75%.
+  12.5 [ ] After each change, re-run:
+              python visualisation/local_map.py --date 2025-07-15 --seed 42
+            and compare planned flights, idle aircraft and plan margin
+            (baseline: 11 flights, $195k profit, 31.3% margin).
+  12.6 [ ] When Neo4j is reachable: python scripts/seed_graph.py, then rebuild
+            and redeploy the Lambdas (scripts/deploy/02_build_package.py and
+            03_deploy_lambdas.py); 02 now ships data/contracts.json.
+
 ================================================================================
   PROGRESS SUMMARY
   Total Tasks: 62  |  Complete: 0  |  In Progress: 0  |  Pending: 62

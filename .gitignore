@@ -60,3 +60,6 @@ build/
 .claude/settings.local.json
 Thumbs.db
 .DS_Store
+
+# Generated visualisation pages (regenerate with visualisation/local_map.py)
+visualisation/output/
