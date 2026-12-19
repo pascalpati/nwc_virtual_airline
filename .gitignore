@@ -76,3 +76,4 @@ data/company/
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+tfplan

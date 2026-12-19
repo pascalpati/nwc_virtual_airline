@@ -21,7 +21,7 @@ the cloud through configuration:
 | Cloud Scheduler (optional) | expiry daily, both agents every 6 h | 3 jobs per billing account are free; exactly 3 are scheduled |
 | Cloud Storage bucket `<project>-nwc-company` | company save, with old versions as backups | 5 GB free in us-central1/us-east1/us-west1 |
 | Secret Manager: 4 secrets | Anthropic key, Neo4j URI/user/password | 6 active versions free |
-| Billing budget (optional) | e-mail at 50/90/100 % of `budget_usd` | free; it warns, it does not stop spending |
+| Billing budget (optional) | e-mail at 50/90/100 % of `budget_amount` (in the billing account's currency) | free; it warns, it does not stop spending |
 
 The board is **private**: nobody on the internet can open it (the repository
 is public, so its URL would be guessable). You reach it through a local proxy

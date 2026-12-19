@@ -11,6 +11,7 @@ locals {
     "storage.googleapis.com",
     "iam.googleapis.com",
     "billingbudgets.googleapis.com",
+    "cloudresourcemanager.googleapis.com", # project lookup for the budget
   ]
   image = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.nwc.repository_id}/nwc:${var.image_tag}"
 
@@ -94,11 +95,13 @@ resource "google_secret_manager_secret" "app" {
 resource "google_service_account" "runtime" {
   account_id   = "nwc-runtime"
   display_name = "NWC board and jobs"
+  depends_on   = [google_project_service.apis]
 }
 
 resource "google_service_account" "scheduler" {
   account_id   = "nwc-scheduler"
   display_name = "NWC Cloud Scheduler caller"
+  depends_on   = [google_project_service.apis]
 }
 
 resource "google_storage_bucket_iam_member" "runtime_company" {

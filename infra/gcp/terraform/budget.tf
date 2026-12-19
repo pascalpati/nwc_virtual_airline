@@ -9,10 +9,11 @@ resource "google_billing_budget" "nwc" {
   budget_filter {
     projects = ["projects/${data.google_project.this.number}"]
   }
+  # No currency_code: Google uses the billing account's own currency
+  # (a budget in any other currency is rejected).
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.budget_usd)
+      units = tostring(var.budget_amount)
     }
   }
   threshold_rules {
@@ -29,4 +30,6 @@ resource "google_billing_budget" "nwc" {
 
 data "google_project" "this" {
   project_id = var.project_id
+  # Read only after the Cloud Resource Manager API is on (new projects lack it).
+  depends_on = [google_project_service.apis]
 }

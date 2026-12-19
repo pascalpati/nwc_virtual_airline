@@ -2,7 +2,7 @@
 project_id      = "your-project-id"
 region          = "us-central1"
 billing_account = "" # XXXXXX-XXXXXX-XXXXXX, enables the budget alert
-budget_usd      = 2
+budget_amount   = 2 # in the billing account's currency
 
 # Step 3: after the image is pushed
 image_tag        = ""

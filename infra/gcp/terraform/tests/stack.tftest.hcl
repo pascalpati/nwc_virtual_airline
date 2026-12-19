@@ -12,6 +12,10 @@ variables {
 
 run "base_only_without_image" {
   command = plan
+  variables {
+    billing_account = "" # terraform.tfvars may set one
+    image_tag       = ""
+  }
   assert {
     condition     = length(google_cloud_run_v2_service.board) == 0 && length(google_cloud_run_v2_job.jobs) == 0
     error_message = "Nothing should run before an image exists."
@@ -25,7 +29,8 @@ run "base_only_without_image" {
 run "board_private_by_default" {
   command = plan
   variables {
-    image_tag = "v1"
+    image_tag   = "v1"
+    deploy_jobs = false
   }
   assert {
     condition     = length(google_cloud_run_v2_service.board) == 1 && length(google_cloud_run_v2_service_iam_member.board_public) == 0

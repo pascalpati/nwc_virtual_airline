@@ -55,8 +55,8 @@ variable "billing_account" {
   default     = ""
 }
 
-variable "budget_usd" {
-  description = "Monthly budget that triggers e-mail alerts at 50/90/100 percent. Alerts only: Google does not stop spending."
+variable "budget_amount" {
+  description = "Monthly budget, in the billing account's currency (GBP, USD, ...), that triggers e-mail alerts at 50/90/100 percent. Alerts only: Google does not stop spending."
   type        = number
   default     = 2
 }
