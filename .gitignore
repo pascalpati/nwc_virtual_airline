@@ -63,3 +63,6 @@ Thumbs.db
 
 # Generated visualisation pages (regenerate with visualisation/local_map.py)
 visualisation/output/
+
+# Flight logs from the SimConnect listener (Task 14)
+data/flights/

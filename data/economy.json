@@ -119,5 +119,33 @@
       "RJ1HQT": 450
     },
     "downtime_days": 3
+  },
+  "players": {
+    "casual": {
+      "_note": "Profile of the simulated casual player (src/economy/policies.py casual). See docs/economy_design.md 4.1.",
+      "sessions": [
+        {
+          "name": "weekday evening",
+          "share": 0.6,
+          "max_block_hours": 4.5,
+          "max_legs": 1
+        },
+        {
+          "name": "weekend",
+          "share": 0.4,
+          "max_block_hours": 10.0,
+          "max_legs": 2
+        }
+      ],
+      "good_enough_pct": 85,
+      "shortlist": 3,
+      "plan_ahead_discount": 0.6,
+      "charter_bonus_pct": 50,
+      "in_credit_min_margin_pct_widebody": 15,
+      "widebody_types": [
+        "B772F",
+        "MD11F"
+      ]
+    }
   }
 }

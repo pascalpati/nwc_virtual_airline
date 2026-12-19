@@ -111,14 +111,14 @@ Then you fly:
 |---|---|---|
 | Revenue: cargo jobs | Job price × market index, paid after 14 days | 100% |
 | Revenue: charters | Fixed quote, paid after 14 days | (included) |
-| Aircraft hire | Rate × max(block hours, minimum) × 0.95 captain discount, paid up front | 36% |
+| Aircraft hire | Rate × max(block hours, minimum) × 0.95 captain discount, paid up front | 35.5% |
 | Fuel | Burn × block hours × departure fuel price × fuel index | 27% |
-| Landing, handling, air-traffic charges | Existing airport fee model | 19% |
-| Sales commission | 5% of revenue, when the customer pays | 4.5% |
-| Daily overhead | $2,000 per company day | 4.4% |
+| Landing, handling, air-traffic charges | Existing airport fee model | 20% |
+| Sales commission | 5% of revenue, when the customer pays | 4.4% |
+| Daily overhead | $2,000 per company day | 4.6% |
 | Cargo insurance | 0.3% of revenue | 0.3% |
 | Overdraft interest | 12% a year on negative cash | ~0% |
-| **Net** | | **≈ +10%** |
+| **Net** | | **≈ +8%** |
 
 **Hire rates** (`data/economy.json` → `hire`):
 
@@ -171,12 +171,37 @@ as in real airlines.
 
 ### 3.5 Reputation (0–100, start 50)
 
+Reputation is what customers and partner operators think of NWC. It has
+two sources: **business** (do you deliver and take the work offered) and
+**flying** (how you fly the partners' aircraft and the customers' cargo).
+
+**Business (in the engine now):**
 - **Gains:** +0.15 per job delivered, +3 per charter flown.
 - **Losses:** −2 per missed charter, −0.5 for a session with no flight.
 - **Drift:** it moves 2% back toward 50 every company day.
-- **What it affects:** market share and how often charters are offered.
-- **Later:** punctuality and landing quality from Newsky flight reports
-  (section 6).
+
+**Flying (planned, from the flight listener in Task 14):** each flight
+gets a quality score from 0 to 100, recorded live from the simulator:
+
+| Check | Good | Penalty |
+|---|---|---|
+| Touchdown rate | 60–300 fpm | >400 fpm firm, >600 fpm hard |
+| Touchdown G | under 1.4 g | over 1.7 g: hard-landing inspection |
+| Stabilised at 1,000 ft AGL | gear and flaps set, sink under 1,000 fpm, speed in range | each item missed |
+| Speed limits | 250 kt below FL100, taxi under 30 kt | each event |
+| Warnings | none | stall or overspeed warning |
+| Fuel | burn within 10% of plan | above plan (cost already hurts) |
+| Payload | loaded weight matches the manifest | a mismatch voids the flight's revenue |
+| Arrival | at the planned airport | diversion: cargo late, revenue cut |
+
+- Reputation change per revenue leg: (score − 70) / 20, so a clean flight
+  (~90) gives +1 and a poor one (~30) costs −2.
+- A hard landing over 1.7 g grounds the aircraft for a 2-day inspection
+  and the partner bills a damage charge. A crash ends the hire with a large
+  charge and −20 reputation.
+- **What it affects:** market share, how often charters are offered, and
+  later the partner's hire rate. A low score adds a surcharge; a high score
+  earns a discount on top of the captain discount.
 
 ### 3.6 Maintenance
 
@@ -193,12 +218,36 @@ week), in three markets.
 | Player | Plays like |
 |---|---|
 | smart | the best option anywhere, positioning included, up to 2 legs |
-| casual | one leg most sessions, sometimes two; plans positioning (closest to you) |
+| casual | closest to you, see 4.1 |
 | planner | one leg per session; may spend a session positioning for better cargo |
 | favourite | mostly the 737 wherever it is, never positions |
 | smart_1 | one leg per session from wherever aircraft are, never positions |
 | widebody | only the 777F |
 | careless | a random aircraft each time |
+
+### 4.1 The casual player
+
+The casual player is the reference for you: a few sessions a week, not
+optimising every choice. Its profile is in `data/economy.json`
+(`players.casual`):
+
+1. **Time decides the session.** 60% are weekday evenings: one leg of up
+   to 4.5 block hours (a revenue leg, a charter that fits, or a
+   positioning flight). 40% are weekends: up to two legs and 10 hours,
+   positioning included.
+2. **Plans positioning.** A ferry flight is scored by what the aircraft
+   could earn from there next session, at 60% (the cargo may be gone). It
+   also positions toward an open charter, so an evening can set up a
+   weekend La Paz run.
+3. **Loves charters.** A profitable charter scores 50% above its profit.
+4. **Careful in debt.** While in the credit line it hires a 777F or MD-11
+   only for a revenue mission with at least a 15% margin.
+5. **Good enough, not perfect.** It picks at random among the top three
+   options that score at least 85% of the best.
+
+It earns about 2 points less than the planner and 3 less than the smart
+player. In 1 year in 10 it loses money even in a normal market (worst 10%:
+−$0.14M). It flies about 14 of 17 charters offered.
 
 **Results, one year, $1.0M start** (median of 20 runs; net = change in
 equity):
@@ -206,21 +255,21 @@ equity):
 | Market | Player | Bankrupt | Net (median) | Margin |
 |---|---|---|---|---|
 | normal | smart | 0/20 | +$1.12M | +11.8% |
-| normal | casual | 0/20 | +$0.68M | +9.7% |
+| normal | casual | 0/20 | +$0.58M | +8.7% |
 | normal | planner | 0/20 | +$0.74M | +10.9% |
 | normal | favourite | 0/20 | +$0.05M | +1.0% |
 | normal | smart_1 | 0/20 | −$0.64M | −13.2% |
 | normal | widebody | 20/20 | −$1.44M | −97% |
 | normal | careless | 20/20 | −$1.40M | −70% |
 | slump | smart | 0/20 | ±$0.00M | 0.0% |
-| slump | casual | 0/20 | −$0.22M | −4.1% |
+| slump | casual | 0/20 | −$0.27M | −5.4% |
 | slump | favourite | 0/20 | −$0.50M | −12.4% |
 | slump | smart_1 | 7/20 | −$1.39M | −40% |
 | boom | smart | 0/20 | +$2.55M | +19.0% |
-| boom | casual | 0/20 | +$2.38M | +21.5% |
+| boom | casual | 0/20 | +$1.37M | +15.5% |
 | boom | favourite | 0/20 | +$1.07M | +15.1% |
 
-A two-year slump (tested during tuning) bankrupted 1 in 16 casual players,
+A two-year slump (tested during tuning, with the earlier casual player) bankrupted 1 in 16 casual players,
 3 in 16 favourite players and every smart_1 player.
 
 **What this shows:**
@@ -265,8 +314,9 @@ All in `data/economy.json`. Re-run the stress test after changing any.
 3. **Persistence:** save the company state (cash, money owed, reputation,
    aircraft positions and hours, open jobs and charters, ledger) to a JSON
    file, and later to Neo4j.
-4. **Reputation from flying quality:** punctuality against planned block
-   time, landing rate, and diversions.
+4. **Reputation from flying quality:** a SimConnect flight listener, an
+   improved ACARS (Task 14), records each flight and scores it (section
+   3.5). Its flight log also settles the session, replacing hand entry.
 5. **The planning agent becomes the dispatcher.** It suggests the best
    aircraft and legs for the session, including positioning ideas, instead
    of scheduling a whole fleet.

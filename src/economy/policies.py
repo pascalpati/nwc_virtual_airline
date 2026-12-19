@@ -13,8 +13,10 @@ are rewarded and poor ones punished:
   favourite  mostly flies the same type (B738F) from wherever it is; no
              positioning; takes charters only when already in place
   widebody   only flies the 777F, wherever it can make the most
-  casual     closest to a real player flying a few flights a week: plans like
-             `planner` but flies two legs in about one session in three
+  casual     closest to you: short weekday evenings (one leg) and longer
+             weekends (two legs), plans positioning, loves charters, careful
+             with widebodies when in debt, picks a good-enough option rather
+             than the very best (see `casual` below)
   careless   picks a random available aircraft and flies its best leg
 """
 from __future__ import annotations
@@ -174,10 +176,75 @@ def widebody(e: Economy) -> Optional[Mission]:
     return _best(e, opts)
 
 
+def _casual_session(e: Economy, cfg: dict) -> dict:
+    r, acc = e.rng.random(), 0.0
+    for s in cfg["sessions"]:
+        acc += s["share"]
+        if r < acc:
+            return s
+    return cfg["sessions"][-1]
+
+
 def casual(e: Economy) -> Optional[Mission]:
-    if e.rng.random() < 0.33:
-        return smart(e, max_legs=2)
-    return planner(e)
+    """A real part-time player (profile in data/economy.json players.casual).
+
+    1. Time decides the session: a weekday evening allows one leg of up to
+       ~4.5 block hours; a weekend allows two legs (positioning counts) up to
+       ~10 hours.
+    2. Positioning is planned: a ferry is scored by what the aircraft could
+       earn from there next session, discounted (the cargo may be gone).
+    3. Charters are favourites: a profitable charter scores a bonus.
+    4. Cash caution: while in the credit line, a widebody is hired only for a
+       clearly profitable mission.
+    5. Good enough, not perfect: one of the top few options scoring within
+       `good_enough_pct` of the best is picked at random.
+    """
+    cfg = e.p["players"]["casual"]
+    sess = _casual_session(e, cfg)
+    max_legs, max_bh = sess["max_legs"], sess["max_block_hours"]
+    discount = cfg["plan_ahead_discount"]
+
+    scored = []
+    for af in e.available():
+        opts = [(m, 0.0) for m in _cargo_options(e, af, max_legs, allow_ferry=max_legs >= 2)]
+        opts += [(m, 0.0) for m in _charter_options(e, af, max_legs)]
+        for x in e.w.routes_from:
+            if x != af.location:
+                future = _best_single_leg_profit(e, af, x)
+                if future > 0:
+                    opts.append((Mission(af, [Leg(af.location, x)]), discount * future))
+        for ch in e.charters:                    # position toward an open charter
+            start = ch["legs"][0][0]
+            if af.code in ch["types"] and af.location != start:
+                ghost = copy.copy(af)
+                ghost.location = start
+                best_ch = max((r.profit for r in map(e.evaluate, _charter_options(e, ghost, 2)) if r),
+                              default=0.0)
+                if best_ch > 0:
+                    bonus = 1 + cfg["charter_bonus_pct"] / 100
+                    opts.append((Mission(af, [Leg(af.location, start)]), discount * bonus * best_ch))
+        for m, future in opts:
+            res = e.evaluate(m)
+            if res is None or res.block_hours > max_bh or not e.affordable(res):
+                continue
+            margin = res.profit / res.revenue if res.revenue else -1.0
+            if (e.cash < 0 and af.code in cfg["widebody_types"]
+                    and m.legs[-1].payload_kg > 0
+                    and margin < cfg["in_credit_min_margin_pct_widebody"] / 100):
+                continue
+            score = res.profit + future
+            if m.charter and res.profit > 0:
+                score += res.profit * cfg["charter_bonus_pct"] / 100
+            scored.append((score, m))
+    if not scored:
+        return None
+    scored.sort(key=lambda t: t[0], reverse=True)
+    best = scored[0][0]
+    if best <= 0:
+        return scored[0][1]
+    floor = best * cfg["good_enough_pct"] / 100
+    shortlist = [m for s, m in scored[:cfg["shortlist"]] if s >= floor]
+    return e.rng.choice(shortlist)
 
 
 def careless(e: Economy) -> Optional[Mission]:

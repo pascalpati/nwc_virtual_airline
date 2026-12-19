@@ -411,7 +411,8 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
   13.1 [x] Engine (src/economy/engine.py), simulated players
             (src/economy/policies.py), stress test
             (visualisation/economy_sim.py), tuned parameters.
-            Baseline (normal market, 1 year, $1.0M): casual +9.7%,
+            Baseline (normal market, 1 year, $1.0M): casual +8.7%
+            (profile in data/economy.json players.casual), planner +10.9%,
             smart +11.8%, favourite +1.0%, smart_1 -13%, widebody and
             careless bankrupt.
   13.2 [ ] Save/load company state to a JSON file (cash, receivables,
@@ -421,9 +422,10 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
             and best options (from visualisation/local_map.py), choose
             aircraft, legs and jobs.
   13.4 [ ] Manual flight entry to settle a session (actual block time,
-            fuel) until the Newsky API (5.2) is connected.
-  13.5 [ ] Reputation from flying quality: punctuality, landing rate,
-            diversions.
+            fuel) until the flight listener (Task 14) is working.
+  13.5 [ ] Reputation from flying quality: apply the Task 14 flight score
+            (docs/economy_design.md 3.5) to reputation, hard-landing
+            inspections, damage charges and the partner's hire rate.
   13.6 [ ] Turn the planning agent into the session dispatcher (suggest
             aircraft, legs, positioning) instead of a fleet scheduler.
   13.7 [ ] Re-scope cloud pieces later: cargo generation and job expiry on
@@ -431,6 +433,47 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
   13.8 [ ] Re-run python visualisation/economy_sim.py after any change to
             data/economy.json or the cargo/cost models; keep the baseline
             above unless deliberately changed.
+
+--------------------------------------------------------------------------------
+TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [ ] PENDING
+--------------------------------------------------------------------------------
+  A local listener connected to the simulator over SimConnect. It records
+  each flight of a session and produces a flight log that settles the
+  session and scores flying quality for reputation (Task 13.5). It goes
+  beyond a plain ACARS position report with checks on how the company's
+  aircraft and cargo were handled.
+
+  14.1 [ ] Decide the simulator and library: MSFS 2020/2024 via SimConnect
+            (Python-SimConnect package, or a small C#/.NET bridge if
+            touchdown data is too coarse). Confirm the SimVars needed:
+            position, altitude AGL, IAS/GS, vertical speed, G force,
+            PLANE TOUCHDOWN NORMAL VELOCITY, on-ground, gear, flaps,
+            parking brake, engines, fuel total, payload station weights,
+            stall/overspeed warnings, aircraft title.
+  14.2 [ ] Flight phase state machine: preflight, pushback/taxi-out,
+            take-off, climb, cruise, descent, approach, landing,
+            taxi-in, parked. Record block off/on and airborne times.
+            Sample at 1 Hz, faster near the ground on approach.
+  14.3 [ ] Link to the session: the listener loads the planned mission
+            (aircraft, legs, manifest) from the dispatch board (13.3);
+            check the aircraft type and departure airport match, and that
+            the payload loaded matches the manifest.
+  14.4 [ ] Event checks: touchdown rate and G, stabilised approach at
+            1,000 ft AGL, 250 kt below FL100, taxi speed, stall/overspeed,
+            lights, diversion (landed elsewhere), crash or sim exit.
+  14.5 [ ] Flight log (PIREP) as JSON in data/flights/ (git-ignored):
+            times, fuel used, route track, events, landing data, quality
+            score 0-100 (rules in docs/economy_design.md 3.5).
+  14.6 [ ] Settle the session from the flight log: actual block hours
+            drive the hire bill, actual fuel the fuel bill; diversions and
+            hard landings apply their penalties. Replaces 13.4 hand entry.
+  14.7 [ ] Live view: show the flight on the local map (position, phase,
+            events), the company's own ACARS screen.
+  14.8 [ ] Tests: replay recorded flight logs through the scorer so rules
+            can be tuned without flying; add a quality score to the
+            simulated players and re-run economy_sim.
+  14.9 [ ] Later: decide how this sits next to Newsky's tracker (use one,
+            or both with Newsky for the public logbook only).
 
 ================================================================================
   PROGRESS SUMMARY
