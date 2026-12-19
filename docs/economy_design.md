@@ -80,8 +80,8 @@ At the start of the session:
 3. If cash is negative, a day's overdraft interest is charged (12% a year).
 4. The market rate index and the fuel price index each take one random
    step.
-5. Expired cargo and expired charter offers disappear. A missed charter
-   costs reputation.
+5. Expired cargo and expired charter offers disappear. Missing a charter
+   costs nothing: you will miss many, and the customer simply asks again later.
 6. New cargo jobs appear: a third of a 3-day cargo cycle, from the existing
    generator (`src/tools/cargo_job_tool.py`). NWC is offered only its
    **market share** of them.
@@ -167,7 +167,7 @@ as in real airlines.
   customer's margin (Bolivia 22%, Greece 8%) and the commission. A charter
   pays well if you take it while a suitable aircraft is nearby. If the
   aircraft has since moved away, positioning eats the margin.
-- **Reputation:** flying a charter gives +3. Letting it expire costs −2.
+- **Reputation:** flying a charter gives +3. Letting it expire costs nothing.
 
 ### 3.5 Reputation (0–100, start 50)
 
@@ -177,30 +177,57 @@ two sources: **business** (do you deliver and take the work offered) and
 
 **Business (in the engine now):**
 - **Gains:** +0.15 per job delivered, +3 per charter flown.
-- **Losses:** −2 per missed charter, −0.5 for a session with no flight.
+- **Losses:** −0.5 for a session with no flight. Missed charters cost nothing.
 - **Drift:** it moves 2% back toward 50 every company day.
 
 **Flying (planned, from the flight listener in Task 14):** each flight
-gets a quality score from 0 to 100, recorded live from the simulator:
+gets a quality score from 0 to 10. The checks and thresholds follow
+Newsky's published rating system
+(https://wiki.newsky.app/en/flight/rating-system), so NWC's score and
+Newsky's should agree; NWC adds only the company checks at the end.
 
-| Check | Good | Penalty |
+| Check (as Newsky) | Good | Penalised |
 |---|---|---|
-| Touchdown rate | 60–300 fpm | >400 fpm firm, >600 fpm hard |
-| Touchdown G | under 1.4 g | over 1.7 g: hard-landing inspection |
-| Stabilised at 1,000 ft AGL | gear and flaps set, sink under 1,000 fpm, speed in range | each item missed |
-| Speed limits | 250 kt below FL100, taxi under 30 kt | each event |
-| Warnings | none | stall or overspeed warning |
-| Fuel | burn within 10% of plan | above plan (cost already hurts) |
-| Payload | loaded weight matches the manifest | a mismatch voids the flight's revenue |
-| Arrival | at the planned airport | diversion: cargo late, revenue cut |
+| Touchdown force | 1.05–1.40 g (1.50 in challenging conditions*) | <1.05 g "greased" (floats, long landing); 1.40–1.70 average; 1.70–2.00 uncomfortable; 2.00–2.20 hard; 2.20–2.50 bad; >2.50 terrible |
+| Stable approach | below 400 ft (large) / 300 ft (medium) above the runway: bank <20°, sink 0–1,500 fpm, landing configuration | unstable approach |
+| Late configuration | flaps and gear set by 500 ft | any change below it |
+| Touchdown point | 20–80% of the touchdown zone | long or short landing |
+| Centreline | within 4 m (8 m challenging*) | off centreline; runway excursion |
+| Gear after lift-off | up within 15 s | gear left down |
+| Runway exit | under 50 kt (20 kt on 90° turn-offs) | vacating too fast |
+| Lights | NAV when moving, beacon when engines run, strobes airborne, landing lights off above 10,000 ft | each breach |
+| Altimeter | QNH ±2 hPa on take-off/landing, 1013 above transition | wrong setting |
+| Stall / overspeed | none (overspeed: 30 s tolerance) | every second beyond |
+| G in flight | 0–2.0 g | outside range |
+| Weights and wind | within MTOW, MLW and the type's crosswind/tailwind limits | exceeded |
+| Fuel at landing | at least 25 min / 90% of planned reserve | low reserves |
+| Tail or wing strike | none | strike |
+| **NWC: payload** | loaded weight matches the manifest, zero-fuel weight constant in the air | mismatch voids the leg's revenue |
+| **NWC: arrival** | at the planned airport | diversion: the cargo is late and revenue is cut |
 
-- Reputation change per revenue leg: (score − 70) / 20, so a clean flight
-  (~90) gives +1 and a poor one (~30) costs −2.
-- A hard landing over 1.7 g grounds the aircraft for a 2-day inspection
-  and the partner bills a damage charge. A crash ends the hire with a large
-  charge and −20 reputation.
+\* Challenging: crosswind ≥10 kt, headwind ≥15 kt, or a wet, snowy or icy
+runway.
+
+**What NWC does not copy from Newsky:**
+- **Departure time.** Newsky penalises leaving more than 15 minutes from
+  schedule. NWC runs on company time, so there's no clock to be late for.
+- **Time acceleration.** You use sim rate. NWC bills hire and fuel on
+  **sim-time** block hours, so acceleration neither saves nor costs money
+  and isn't penalised. (In Newsky, the NWC airline SOP should allow time
+  acceleration, otherwise Newsky cuts revenue.)
+
+**Consequences:**
+- Reputation change per revenue leg: (score − 7) / 2, so a clean flight
+  (9) gives +1 and a poor one (3) costs −2.
+- Over 2.2 g (Newsky's damage threshold) the aircraft is grounded for a
+  2-day inspection and the partner bills a damage charge.
+- Crash (Newsky's definition: over 3 g or 2,000 fpm, bank over 20°, pitch
+  over 20° up or nose-wheel first): the hire ends with a $1M charge, as in
+  Newsky, and −20 reputation.
+- Declared emergency (squawk 7700): no score, as in Newsky; the session's
+  costs are still paid, but there's no reputation effect.
 - **What it affects:** market share, how often charters are offered, and
-  later the partner's hire rate. A low score adds a surcharge; a high score
+  later the partner's hire rate. A low average adds a surcharge; a high one
   earns a discount on top of the captain discount.
 
 ### 3.6 Maintenance
@@ -245,36 +272,37 @@ optimising every choice. Its profile is in `data/economy.json`
 5. **Good enough, not perfect.** It picks at random among the top three
    options that score at least 85% of the best.
 
-It earns about 2 points less than the planner and 3 less than the smart
-player. In 1 year in 10 it loses money even in a normal market (worst 10%:
-−$0.14M). It flies about 14 of 17 charters offered.
+It earns about 6–9% in a normal market (medians move 2–3 points between
+runs as random cargo changes), a few points below the planner and the smart
+player. About 1 year in 10 it loses money or breaks even even in a normal
+market. It flies about 12–14 of 16–17 charters offered.
 
 **Results, one year, $1.0M start** (median of 20 runs; net = change in
 equity):
 
 | Market | Player | Bankrupt | Net (median) | Margin |
 |---|---|---|---|---|
-| normal | smart | 0/20 | +$1.12M | +11.8% |
-| normal | casual | 0/20 | +$0.58M | +8.7% |
-| normal | planner | 0/20 | +$0.74M | +10.9% |
-| normal | favourite | 0/20 | +$0.05M | +1.0% |
-| normal | smart_1 | 0/20 | −$0.64M | −13.2% |
-| normal | widebody | 20/20 | −$1.44M | −97% |
-| normal | careless | 20/20 | −$1.40M | −70% |
+| normal | smart | 0/20 | +$1.15M | +11.9% |
+| normal | casual | 0/20 | +$0.42M | +6.2% |
+| normal | planner | 0/20 | +$0.66M | +10.4% |
+| normal | favourite | 0/20 | +$0.09M | +1.7% |
+| normal | smart_1 | 1/20 | −$0.40M | −8.5% |
+| normal | widebody | 20/20 | −$1.48M | −97% |
+| normal | careless | 20/20 | −$1.43M | −81% |
 | slump | smart | 0/20 | ±$0.00M | 0.0% |
-| slump | casual | 0/20 | −$0.27M | −5.4% |
-| slump | favourite | 0/20 | −$0.50M | −12.4% |
-| slump | smart_1 | 7/20 | −$1.39M | −40% |
-| boom | smart | 0/20 | +$2.55M | +19.0% |
-| boom | casual | 0/20 | +$1.37M | +15.5% |
-| boom | favourite | 0/20 | +$1.07M | +15.1% |
+| slump | casual | 0/20 | −$0.28M | −5.7% |
+| slump | favourite | 0/20 | −$0.54M | −13.6% |
+| slump | smart_1 | 6/20 | −$1.24M | −41% |
+| boom | smart | 0/20 | +$2.65M | +20.7% |
+| boom | casual | 0/20 | +$1.41M | +16.1% |
+| boom | favourite | 0/20 | +$0.80M | +12.0% |
 
 A two-year slump (tested during tuning, with the earlier casual player) bankrupted 1 in 16 casual players,
 3 in 16 favourite players and every smart_1 player.
 
 **What this shows:**
 - **Decisions matter more than skill at any single flight.** The same
-  one-leg-per-session player goes from −13% to +11% just by spending some
+  one-leg-per-session player goes from −9% to +10% just by spending some
   sessions positioning aircraft to where the cargo is (smart_1 vs planner).
 - **Big aircraft punish greed.** Flying only the 777F fills it about 24%
   and goes bankrupt every time. Widebodies pay only when the cargo is there.
@@ -314,9 +342,10 @@ All in `data/economy.json`. Re-run the stress test after changing any.
 3. **Persistence:** save the company state (cash, money owed, reputation,
    aircraft positions and hours, open jobs and charters, ledger) to a JSON
    file, and later to Neo4j.
-4. **Reputation from flying quality:** a SimConnect flight listener, an
-   improved ACARS (Task 14), records each flight and scores it (section
-   3.5). Its flight log also settles the session, replacing hand entry.
+4. **Reputation from flying quality:** a SimConnect flight listener for
+   MSFS 2024, an improved ACARS (Task 14), records each flight and scores
+   it with Newsky's rules plus NWC's own checks (section 3.5). Its flight
+   log also settles the session, replacing hand entry.
 5. **The planning agent becomes the dispatcher.** It suggests the best
    aircraft and legs for the session, including positioning ideas, instead
    of scheduling a whole fleet.

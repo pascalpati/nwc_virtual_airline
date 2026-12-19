@@ -411,10 +411,10 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
   13.1 [x] Engine (src/economy/engine.py), simulated players
             (src/economy/policies.py), stress test
             (visualisation/economy_sim.py), tuned parameters.
-            Baseline (normal market, 1 year, $1.0M): casual +8.7%
-            (profile in data/economy.json players.casual), planner +10.9%,
-            smart +11.8%, favourite +1.0%, smart_1 -13%, widebody and
-            careless bankrupt.
+            Baseline (normal market, 1 year, $1.0M): casual +6-9%
+            (profile in data/economy.json players.casual), planner +10%,
+            smart +12%, favourite +2%, smart_1 -9%, widebody and
+            careless bankrupt. Missed charters cost no reputation.
   13.2 [ ] Save/load company state to a JSON file (cash, receivables,
             reputation, aircraft positions + hours, open jobs, charters,
             ledger) so sessions carry over.
@@ -437,43 +437,59 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
 --------------------------------------------------------------------------------
 TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [ ] PENDING
 --------------------------------------------------------------------------------
-  A local listener connected to the simulator over SimConnect. It records
-  each flight of a session and produces a flight log that settles the
-  session and scores flying quality for reputation (Task 13.5). It goes
-  beyond a plain ACARS position report with checks on how the company's
-  aircraft and cargo were handled.
+  A local listener connected to MSFS 2024 over SimConnect. It records each
+  flight of a session, writes a flight log that settles the session, and
+  scores flying quality for reputation (Task 13.5). Scoring rules:
+  docs/economy_design.md 3.5 (Newsky's rating system + NWC checks).
 
-  14.1 [ ] Decide the simulator and library: MSFS 2020/2024 via SimConnect
-            (Python-SimConnect package, or a small C#/.NET bridge if
-            touchdown data is too coarse). Confirm the SimVars needed:
-            position, altitude AGL, IAS/GS, vertical speed, G force,
-            PLANE TOUCHDOWN NORMAL VELOCITY, on-ground, gear, flaps,
-            parking brake, engines, fuel total, payload station weights,
-            stall/overspeed warnings, aircraft title.
-  14.2 [ ] Flight phase state machine: preflight, pushback/taxi-out,
-            take-off, climb, cruise, descent, approach, landing,
-            taxi-in, parked. Record block off/on and airborne times.
-            Sample at 1 Hz, faster near the ground on approach.
-  14.3 [ ] Link to the session: the listener loads the planned mission
-            (aircraft, legs, manifest) from the dispatch board (13.3);
-            check the aircraft type and departure airport match, and that
-            the payload loaded matches the manifest.
-  14.4 [ ] Event checks: touchdown rate and G, stabilised approach at
-            1,000 ft AGL, 250 kt below FL100, taxi speed, stall/overspeed,
-            lights, diversion (landed elsewhere), crash or sim exit.
+  Prior work reviewed (2026-12-19, reference only, not part of this repo):
+  - pascalpati/simrate-control: Electron app using node-simconnect 4
+    (open(name, Protocol.KittyHawk), addToDataDefinition, requestDataOn-
+    SimObject with SimConnectPeriod.SIM_FRAME, 'simObjectData'/'quit'/
+    'close' handlers, reconnect every 5 s, tray icon + click-through
+    overlay). Works with MSFS 2024 without the SDK installed.
+  - pascalpati/flightSim_playground: C++ with the MSFS 2024 SDK
+    (C:/MSFS2024SDK/SimConnectSDK, SimConnect.lib/.dll), polling
+    SimConnect_GetNextDispatch; also a first Newsky API call.
+
+  14.1 [ ] Build on the simrate-control pattern: a Node + node-simconnect
+            listener (tray app, optional overlay) that writes JSON flight
+            logs the Python economy reads. Language boundary = the JSON
+            file, so no Python SimConnect wrapper is needed.
+            Confirm SimVars on MSFS 2024: position, ALT AGL, IAS/GS, VS,
+            G FORCE, PLANE TOUCHDOWN NORMAL VELOCITY + touchdown G, SIM ON
+            GROUND, gear, flaps, lights (NAV/BEACON/STROBE/LANDING),
+            KOHLSMAN SETTING, STALL/OVERSPEED WARNING, FUEL TOTAL, payload
+            station weights / ZFW, TRANSPONDER CODE, SIMULATION RATE,
+            ZULU TIME, aircraft TITLE/ATC MODEL.
+  14.2 [ ] Flight phase state machine: preflight, taxi-out, take-off,
+            climb, cruise, descent, approach, landing, taxi-in, parked.
+            Block off/on and airborne times from ZULU TIME (sim time), so
+            sim-rate acceleration is handled; also log the sim-rate
+            profile. Higher sample rate below 1,000 ft and on the runway.
+  14.3 [ ] Link to the session: load the planned mission (aircraft, legs,
+            manifest) from the dispatch board (13.3); check aircraft type,
+            departure airport, and payload vs manifest; ZFW must not
+            change in the air.
+  14.4 [ ] Checks as in docs/economy_design.md 3.5: touchdown G bands,
+            stable approach, late configuration, touchdown zone,
+            centreline, gear, runway exit speed, lights, altimeter,
+            stall/overspeed, G range, weights/wind, fuel reserve, strikes;
+            crash, diversion, 7700 emergency, slew/teleport in the air.
   14.5 [ ] Flight log (PIREP) as JSON in data/flights/ (git-ignored):
-            times, fuel used, route track, events, landing data, quality
-            score 0-100 (rules in docs/economy_design.md 3.5).
-  14.6 [ ] Settle the session from the flight log: actual block hours
-            drive the hire bill, actual fuel the fuel bill; diversions and
-            hard landings apply their penalties. Replaces 13.4 hand entry.
-  14.7 [ ] Live view: show the flight on the local map (position, phase,
-            events), the company's own ACARS screen.
-  14.8 [ ] Tests: replay recorded flight logs through the scorer so rules
-            can be tuned without flying; add a quality score to the
-            simulated players and re-run economy_sim.
-  14.9 [ ] Later: decide how this sits next to Newsky's tracker (use one,
-            or both with Newsky for the public logbook only).
+            times (sim + real), fuel, track, events, landing data, score
+            0-10.
+  14.6 [ ] Settle the session from the flight log: sim-time block hours
+            drive the hire bill, actual fuel the fuel bill; diversion,
+            hard-landing (>2.2 g) and crash consequences. Replaces 13.4.
+  14.7 [ ] Live view: position, phase and events on the local map, plus
+            a small overlay like simrate-control's.
+  14.8 [ ] Tests: replay recorded logs through the scorer; compare scores
+            with Newsky's for the same flights; give the simulated players
+            a flying score and re-run economy_sim.
+  14.9 [ ] Newsky side: set the NWC airline SOP to allow time
+            acceleration; later read Newsky's flight rating via its API as
+            a cross-check (5.2).
 
 ================================================================================
   PROGRESS SUMMARY

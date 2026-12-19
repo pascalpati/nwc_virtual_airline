@@ -56,7 +56,6 @@
     "max": 100,
     "per_job_delivered": 0.15,
     "per_charter_flown": 3.0,
-    "per_charter_missed": -2.0,
     "per_empty_session": -0.5,
     "decay_toward_50_per_day": 0.02
   },

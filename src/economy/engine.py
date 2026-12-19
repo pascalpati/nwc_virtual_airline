@@ -247,8 +247,7 @@ class Economy:
             if ch["expire_day"] >= self.day:
                 live.append(ch)
             else:
-                self.counts["charters_missed"] += 1
-                self.reputation += self.p["reputation"]["per_charter_missed"]
+                self.counts["charters_missed"] += 1      # no penalty: missing offers is normal
         self.charters = live
 
     def _generate_jobs(self) -> None:
