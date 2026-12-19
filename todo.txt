@@ -398,6 +398,40 @@ TASK 12 — FLEET BASES vs SCHEDULED ROUTES (found 2026-12-18)       [ ] PENDING
             and redeploy the Lambdas (scripts/deploy/02_build_package.py and
             03_deploy_lambdas.py); 02 now ships data/contracts.json.
 
+--------------------------------------------------------------------------------
+TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROGRESS
+--------------------------------------------------------------------------------
+  Design: docs/economy_design.md. Parameters: data/economy.json.
+  One hired aircraft per session, company time runs on flying sessions,
+  persistent cash/receivables/credit line, bankruptcy possible.
+  NOTE: under this model Task 12's base gaps mostly disappear (home bases
+  become starting positions only); keep Task 12 only for the Newsky
+  schedule clean-up.
+
+  13.1 [x] Engine (src/economy/engine.py), simulated players
+            (src/economy/policies.py), stress test
+            (visualisation/economy_sim.py), tuned parameters.
+            Baseline (normal market, 1 year, $1.0M): casual +9.7%,
+            smart +11.8%, favourite +1.0%, smart_1 -13%, widebody and
+            careless bankrupt.
+  13.2 [ ] Save/load company state to a JSON file (cash, receivables,
+            reputation, aircraft positions + hours, open jobs, charters,
+            ledger) so sessions carry over.
+  13.3 [ ] Dispatch board: start a session, show each aircraft's position
+            and best options (from visualisation/local_map.py), choose
+            aircraft, legs and jobs.
+  13.4 [ ] Manual flight entry to settle a session (actual block time,
+            fuel) until the Newsky API (5.2) is connected.
+  13.5 [ ] Reputation from flying quality: punctuality, landing rate,
+            diversions.
+  13.6 [ ] Turn the planning agent into the session dispatcher (suggest
+            aircraft, legs, positioning) instead of a fleet scheduler.
+  13.7 [ ] Re-scope cloud pieces later: cargo generation and job expiry on
+            company time instead of EventBridge real time.
+  13.8 [ ] Re-run python visualisation/economy_sim.py after any change to
+            data/economy.json or the cargo/cost models; keep the baseline
+            above unless deliberately changed.
+
 ================================================================================
   PROGRESS SUMMARY
   Total Tasks: 62  |  Complete: 0  |  In Progress: 0  |  Pending: 62

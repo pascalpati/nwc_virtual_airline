@@ -1,0 +1,123 @@
+{
+  "note": "Parameters of the NWC company economy (docs/economy_design.md). Money in USD. Time is COMPANY time: one company day passes per flying session; nothing happens between sessions.",
+  "company": {
+    "start_capital_usd": 1000000,
+    "credit_line_usd": 500000,
+    "credit_interest_pa": 0.12,
+    "overhead_usd_per_day": 2000,
+    "sales_commission_pct": 5.0,
+    "cargo_insurance_pct_of_revenue": 0.3,
+    "receivable_days": 14,
+    "bankruptcy_rule": "cash below minus the credit line at the start of a day, or no affordable hire with cash below zero"
+  },
+  "hire": {
+    "note": "Ad-hoc ACMI hire (aircraft, crew, maintenance, insurance) from the partner pool, paid up front for each session. Rates are short-notice ad-hoc prices: the operator's own costs (crew + maintenance + lease per block hour, src/tools/operating_costs.py) x ~1.4-1.8, highest for widebodies. Positioning (ferry) hours are billed at the same rate. NWC pays fuel, landing, handling and air-traffic charges itself. Tuned with visualisation/economy_sim.py.",
+    "types": {
+      "B772F": {
+        "usd_per_bh": 13500,
+        "min_bh": 4.0
+      },
+      "MD11F": {
+        "usd_per_bh": 9700,
+        "min_bh": 3.0
+      },
+      "B738F": {
+        "usd_per_bh": 4500,
+        "min_bh": 1.5
+      },
+      "RJ1HQT": {
+        "usd_per_bh": 3100,
+        "min_bh": 1.5
+      }
+    },
+    "captain_discount_pct": 5.0
+  },
+  "session": {
+    "max_legs": 2,
+    "max_block_hours": 14.0
+  },
+  "market": {
+    "share_base": 0.12,
+    "share_per_reputation_point": 0.003,
+    "index_start": 1.0,
+    "index_sigma_daily": 0.03,
+    "index_reversion_daily": 0.04,
+    "index_min": 0.6,
+    "index_max": 1.5,
+    "fuel_sigma_daily": 0.02,
+    "fuel_reversion_daily": 0.05,
+    "generation_fraction_per_day": 0.34,
+    "index_mean": 1.0,
+    "note": "share_base: fraction of the network's cargo NWC is offered at reputation 50. index: the market rate multiplier, a mean-reverting random walk around index_mean (set index_mean below 1 for a slump such as 2023, above 1 for a boom such as 2021)."
+  },
+  "reputation": {
+    "start": 50,
+    "min": 0,
+    "max": 100,
+    "per_job_delivered": 0.15,
+    "per_charter_flown": 3.0,
+    "per_charter_missed": -2.0,
+    "per_empty_session": -0.5,
+    "decay_toward_50_per_day": 0.02
+  },
+  "charters": {
+    "note": "Ad-hoc charter offers that pop up now and then (data/contracts.json legs). Priced as the expected hire + fuel + fees, including positioning from the nearest eligible aircraft, plus the margin. They expire if not flown in time.",
+    "valid_days": 5,
+    "offers": {
+      "BOL-SALUD-01": {
+        "prob_per_day": 0.06,
+        "margin_pct": 22,
+        "round_trips": [
+          [
+            "SKBO",
+            "SLLP"
+          ],
+          [
+            "SEQM",
+            "SLLP"
+          ]
+        ]
+      },
+      "GR-POST-ISL-01": {
+        "prob_per_day": 0.05,
+        "margin_pct": 8,
+        "round_trips": [
+          [
+            "LGAV",
+            "LGHI"
+          ],
+          [
+            "LGAV",
+            "LGMK"
+          ],
+          [
+            "LGAV",
+            "LGSK"
+          ],
+          [
+            "LGAV",
+            "LGSR"
+          ],
+          [
+            "LGAV",
+            "LGKR"
+          ],
+          [
+            "LGAV",
+            "LGRP"
+          ]
+        ]
+      }
+    }
+  },
+  "maintenance": {
+    "note": "Pool aircraft go into a check after this many hours flown for NWC and are unavailable for a few company days. Cost is included in the hire rate.",
+    "check_every_bh": {
+      "B772F": 600,
+      "MD11F": 550,
+      "B738F": 500,
+      "RJ1HQT": 450
+    },
+    "downtime_days": 3
+  }
+}

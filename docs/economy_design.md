@@ -1,0 +1,278 @@
+# NWC company economy — design
+
+Status: design, tested by simulation (2026-12-19). Not yet wired into the
+cargo Lambda, planning agent, Neo4j or Newsky.
+
+- Parameters: `data/economy.json`
+- Engine: `src/economy/engine.py`
+- Simulated players: `src/economy/policies.py`
+- Stress test: `python visualisation/economy_sim.py --open`
+
+## 1. Principles
+
+1. **One aircraft exists at a time.** Each time you fly, you choose one
+   aircraft from the fleet. Only that one exists for the session. The
+   others cost nothing and do nothing.
+2. **Time runs on your flying.** One company day passes per flying session.
+   Between sessions the company is frozen: no costs, no expiring cargo, no
+   market movement. Flying a few times a week is never punished for real
+   life.
+3. **The company has a balance sheet** (cash, money owed by customers, a
+   credit line) that persists from session to session. It can go bankrupt.
+4. **Pressure comes from decisions, not from waiting.** Which aircraft,
+   where it is, which cargo, whether to position, whether to take a
+   charter. Careful play earns a modest margin. Careless play, or a long
+   slump with thin cash, ends the company.
+5. **Cargo airliners only:** the 777F, MD-11F, 737-800BCF and RJ100QT
+   types from `data/fleet.json`.
+6. **Real-world shaped, single-person sized.** The company is shaped like
+   a real charter cargo business (hired aircraft, upfront costs, slow-paying
+   customers, commission, thin margins), scaled so one owner-pilot can run it.
+
+## 2. Back story
+
+**New Wave Cargo** is a charter cargo airline founded by you, a former line
+captain. NWC holds an air operator certificate, a sales network and a cargo
+handling agreement at every airport in the network, but **owns no
+aircraft**.
+
+**The partner pool.** NWC has a *power-by-the-hour master agreement* with a
+group of partner operators. Their 25 freighters in `fleet.json` fly in NWC
+colours under a branding deal. NWC hires them per mission on **ad-hoc ACMI**
+terms: the partner provides the aircraft, crew, maintenance and insurance;
+NWC pays per block hour and covers fuel, landing, handling and air-traffic
+charges itself, like a real cargo charter operator. Between NWC missions the
+partners have no other work for these airframes. Many are older freighters
+the market had parked. So each aircraft **stays where NWC last left it**.
+
+**You.** You are the owner and the captain. You fly every NWC mission
+yourself with a partner first officer, which earns a small captain discount
+on the hire. The company is you, a sales agent paid on commission, and a
+handful of outsourced services (accounting, insurance and handling
+contracts). That is the daily overhead.
+
+**Customers.**
+- **Forwarders** book consolidated loads per kilo. These are the cargo
+  jobs. They pay 14 company days after delivery.
+- **Charter customers** call when they need a whole aircraft:
+  - The **Bolivian Ministry of Health** charters a 737 for its Andean
+    medical airlift. Regular carriers won't operate at La Paz, where
+    altitude cuts the payload. This is the best-paying work NWC gets.
+  - The **Greek postal service** tenders island mail flights out of Athens.
+    They are steady but barely profitable; NWC won the tender on price.
+- **Faroe salmon exporters** pay a premium for fast, cold-chain uplift out
+  of Vágar.
+
+**So, do you hire each aircraft per flight?** You hire it **per session**:
+one hire covers all the legs you fly that session, positioning included.
+The hire is paid up front for the expected block hours, with a minimum
+billing (for example 4 block hours for a 777F), so a short hop in a big
+aircraft is expensive.
+
+## 3. Rules
+
+### 3.1 A session (one company day)
+
+At the start of the session:
+1. Customers' payments that have fallen due arrive. The sales commission
+   (5% of revenue) is paid out of them.
+2. Daily overhead is charged ($2,000).
+3. If cash is negative, a day's overdraft interest is charged (12% a year).
+4. The market rate index and the fuel price index each take one random
+   step.
+5. Expired cargo and expired charter offers disappear. A missed charter
+   costs reputation.
+6. New cargo jobs appear: a third of a 3-day cargo cycle, from the existing
+   generator (`src/tools/cargo_job_tool.py`). NWC is offered only its
+   **market share** of them.
+7. A charter offer may pop up.
+8. **Bankruptcy:** if cash is below minus the credit line, the company is
+   bankrupt.
+
+Then you fly:
+
+9. Choose **one available aircraft**. It starts wherever it was left.
+10. Fly up to **2 legs**, or 3 for a charter with its positioning leg,
+    within **14 block hours**. A leg is either:
+    - a **revenue leg** on a scheduled route (`data/routes.json`) that
+      allows the aircraft type, carrying the jobs you pick, within the
+      payload-range and airport weight limits; or
+    - a **positioning (ferry) leg** to any airport within ferry range, empty.
+11. When the session is booked, NWC pays **hire + fuel + fees + cargo
+    insurance immediately**. Revenue becomes money owed, payable 14 days
+    later. You can't fly if paying would take cash below minus the credit
+    line.
+12. The aircraft stays at the last destination. Its hours count toward its
+    next maintenance check.
+
+### 3.2 Money
+
+| Item | Rule | Share of revenue for the casual player (normal market) |
+|---|---|---|
+| Revenue: cargo jobs | Job price × market index, paid after 14 days | 100% |
+| Revenue: charters | Fixed quote, paid after 14 days | (included) |
+| Aircraft hire | Rate × max(block hours, minimum) × 0.95 captain discount, paid up front | 36% |
+| Fuel | Burn × block hours × departure fuel price × fuel index | 27% |
+| Landing, handling, air-traffic charges | Existing airport fee model | 19% |
+| Sales commission | 5% of revenue, when the customer pays | 4.5% |
+| Daily overhead | $2,000 per company day | 4.4% |
+| Cargo insurance | 0.3% of revenue | 0.3% |
+| Overdraft interest | 12% a year on negative cash | ~0% |
+| **Net** | | **≈ +10%** |
+
+**Hire rates** (`data/economy.json` → `hire`):
+
+| Type | $ per block hour | Minimum billed | NWC's own cost per block hour, for reference |
+|---|---|---|---|
+| B772F | 13,500 | 4.0 h | ~7,600 |
+| MD11F | 9,700 | 3.0 h | ~5,300 |
+| B738F | 4,500 | 1.5 h | ~3,300 |
+| RJ1HQT | 3,100 | 1.5 h | ~2,000 |
+
+Short-notice ad-hoc hire costs 1.4–1.8 times the operator's own costs. The
+markup is highest for widebodies, where the operator carries the most
+capital.
+
+**Company finance:** starting capital $1.0M, a $0.5M credit line at 12%,
+and customers paying in 14 company days. Because hire and fuel are paid up
+front and customers pay later, a run of big flights can push cash below
+zero even while the company is profitable. That's working-capital pressure,
+as in real airlines.
+
+### 3.3 Market
+
+- **NWC sees only part of the market:** 12% of the network's cargo at
+  reputation 50, plus 0.3 points per reputation point above 50 (or less
+  below it).
+- **Rate index:** a mean-reverting random walk around 1.0 (±3% a day). All
+  per-kg revenue is multiplied by it.
+  - **Slump scenario:** mean 0.8, like 2023.
+  - **Boom scenario:** mean 1.2, like 2021.
+- **Fuel index:** a mean-reverting random walk around 1.0 (±2% a day),
+  multiplying the airport fuel prices.
+- **The existing cargo model stays as it is:** per-kg yields (directional
+  rates, cargo-type premiums, seasons, demand), payload-range and airport
+  weight limits.
+
+### 3.4 Charters (pop-ups)
+
+- **How often:** each company day there's a chance of a new offer
+  (`charters.offers`). Bolivian Ministry of Health: 6% per day. Greek post:
+  5% per day. Higher reputation makes offers more frequent (0.5× to 1.5×).
+  Only one open offer per customer at a time.
+- **What's offered:** a round trip, such as Bogotá → La Paz → Bogotá or
+  Athens → Mykonos → Athens. It's valid for 5 company days.
+- **Price:** fixed when offered. It covers the expected hire, fuel and fees,
+  including positioning from the nearest suitable aircraft, plus the
+  customer's margin (Bolivia 22%, Greece 8%) and the commission. A charter
+  pays well if you take it while a suitable aircraft is nearby. If the
+  aircraft has since moved away, positioning eats the margin.
+- **Reputation:** flying a charter gives +3. Letting it expire costs −2.
+
+### 3.5 Reputation (0–100, start 50)
+
+- **Gains:** +0.15 per job delivered, +3 per charter flown.
+- **Losses:** −2 per missed charter, −0.5 for a session with no flight.
+- **Drift:** it moves 2% back toward 50 every company day.
+- **What it affects:** market share and how often charters are offered.
+- **Later:** punctuality and landing quality from Newsky flight reports
+  (section 6).
+
+### 3.6 Maintenance
+
+Each pool aircraft goes into a check after a set number of hours flown for
+NWC: 777F 600, MD-11 550, 737 500, RJ 450. It's then unavailable for 3
+company days. The cost is part of the hire rate.
+
+## 4. Simulation
+
+`visualisation/economy_sim.py` plays the economy with seven simulated
+players. Each runs 20 seeds × 156 sessions (a year at three sessions a
+week), in three markets.
+
+| Player | Plays like |
+|---|---|
+| smart | the best option anywhere, positioning included, up to 2 legs |
+| casual | one leg most sessions, sometimes two; plans positioning (closest to you) |
+| planner | one leg per session; may spend a session positioning for better cargo |
+| favourite | mostly the 737 wherever it is, never positions |
+| smart_1 | one leg per session from wherever aircraft are, never positions |
+| widebody | only the 777F |
+| careless | a random aircraft each time |
+
+**Results, one year, $1.0M start** (median of 20 runs; net = change in
+equity):
+
+| Market | Player | Bankrupt | Net (median) | Margin |
+|---|---|---|---|---|
+| normal | smart | 0/20 | +$1.12M | +11.8% |
+| normal | casual | 0/20 | +$0.68M | +9.7% |
+| normal | planner | 0/20 | +$0.74M | +10.9% |
+| normal | favourite | 0/20 | +$0.05M | +1.0% |
+| normal | smart_1 | 0/20 | −$0.64M | −13.2% |
+| normal | widebody | 20/20 | −$1.44M | −97% |
+| normal | careless | 20/20 | −$1.40M | −70% |
+| slump | smart | 0/20 | ±$0.00M | 0.0% |
+| slump | casual | 0/20 | −$0.22M | −4.1% |
+| slump | favourite | 0/20 | −$0.50M | −12.4% |
+| slump | smart_1 | 7/20 | −$1.39M | −40% |
+| boom | smart | 0/20 | +$2.55M | +19.0% |
+| boom | casual | 0/20 | +$2.38M | +21.5% |
+| boom | favourite | 0/20 | +$1.07M | +15.1% |
+
+A two-year slump (tested during tuning) bankrupted 1 in 16 casual players,
+3 in 16 favourite players and every smart_1 player.
+
+**What this shows:**
+- **Decisions matter more than skill at any single flight.** The same
+  one-leg-per-session player goes from −13% to +11% just by spending some
+  sessions positioning aircraft to where the cargo is (smart_1 vs planner).
+- **Big aircraft punish greed.** Flying only the 777F fills it about 24%
+  and goes bankrupt every time. Widebodies pay only when the cargo is there.
+- **Sticking to one type costs money.** The 737-only player barely breaks
+  even. Short-haul per-kg cargo is weak, as in reality (trucks win under
+  about 800 nm).
+- **The market cycle matters.** Good play earns about 10% in a normal
+  year, about 20% in a boom, and roughly breaks even or loses a little in a
+  slump. Thin cash plus a long slump can end the company.
+- **Charters are a welcome but small bonus.** About 19 a year are offered
+  and nearly all are flown. A La Paz charter typically earns $11–21k, a
+  Greek mail run about $0–2.5k.
+- **Cash runs tight even when profitable.** The best players dip into the
+  credit line, because hire is paid up front and customers pay later.
+
+## 5. Calibration knobs
+
+All in `data/economy.json`. Re-run the stress test after changing any.
+
+| To make the economy… | Change |
+|---|---|
+| harder for everyone | `market.share_base` ↓, `hire` rates ↑ |
+| harder on short sessions | `company.overhead_usd_per_day` ↑, `min_bh` ↑ |
+| tighter on cash, not profit | `company.receivable_days` ↑, `credit_line_usd` ↓, `start_capital_usd` ↓ |
+| more volatile | `market.index_sigma_daily` ↑, `index_reversion_daily` ↓ |
+| more charters | `charters.offers.*.prob_per_day` ↑ |
+
+## 6. What remains to design or build
+
+1. **The player loop.** A local "dispatch board" (built from the
+   `visualisation/local_map.py` map): start a session, see where each
+   aircraft is and what it could earn, pick an aircraft, legs and jobs,
+   then fly.
+2. **Settling flights.** Until Newsky is connected, enter the flight by
+   hand (aircraft, legs, block times). Later, read Newsky flight reports.
+   Actual block time and fuel replace the estimates.
+3. **Persistence:** save the company state (cash, money owed, reputation,
+   aircraft positions and hours, open jobs and charters, ledger) to a JSON
+   file, and later to Neo4j.
+4. **Reputation from flying quality:** punctuality against planned block
+   time, landing rate, and diversions.
+5. **The planning agent becomes the dispatcher.** It suggests the best
+   aircraft and legs for the session, including positioning ideas, instead
+   of scheduling a whole fleet.
+6. **Re-scope the cloud pieces:** cargo generation runs per company day,
+   not on an EventBridge clock; job expiry uses company time; per-aircraft
+   home bases become starting positions only.
+7. **Later ideas:** fuel hedging, longer contracts that commit sessions,
+   buying an aircraft outright (lower hourly cost, capital tied up), events
+   such as an aircraft grounded for repairs or a customer default.

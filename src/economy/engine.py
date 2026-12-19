@@ -1,0 +1,416 @@
+"""Company economy engine (docs/economy_design.md).
+
+One company day passes per flying session.  Each session NWC hires ONE
+aircraft from the partner pool (ad-hoc ACMI: aircraft, crew, maintenance,
+insurance), flies up to a few legs with it, and pays fuel, landing, handling
+and air-traffic charges itself.  Customers pay later (receivables), the
+company carries daily overhead, and runs on its own cash plus a credit line.
+Pool aircraft stay where NWC last parked them.
+
+The engine is deterministic for a given seed and has no I/O besides reading
+data/*.json, so it can run inside a simulation or behind a real game loop.
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Optional
+
+from src.tools.cargo_job_tool import (
+    EXPIRY_HOURS, SURGE_PROB, calculate_job_count, generate_single_job, _generate_surge_job,
+)
+from src.tools.contracts import contract_leg, load_contracts
+from src.tools.flight_calculator import CRUISE_SPEED_KT, _DEFAULT_CRUISE_SPEED_KT, haversine_nm
+from src.tools.operating_costs import (
+    _calculate_atc_charges, _calculate_handling_fee, _calculate_landing_fee,
+)
+from src.tools.payload_range import route_capability
+from src.tools.routes import allowed_types, load_routes, route_pairs
+
+ROOT = Path(__file__).resolve().parents[2]
+JET_FUEL_TAXI_HRS = 0.5          # block time = air time + 0.5 h (as calculate_total_profit)
+
+
+def load_params(path: Optional[Path] = None) -> dict:
+    return json.loads((path or ROOT / "data" / "economy.json").read_text(encoding="utf-8"))
+
+
+# ── World data ────────────────────────────────────────────────────────────────
+
+@dataclass
+class Airframe:
+    name: str
+    code: str                     # Newsky code: B772F, MD11F, B738F, RJ1HQT
+    spec: dict                    # fleet.json entry (weights, range, burn …)
+    location: str
+    bh_since_check: float = 0.0
+    available_day: int = 0        # first company day it can be hired again
+
+    @property
+    def icao(self) -> str:
+        return self.spec["airframe_icao"]
+
+
+@dataclass
+class Leg:
+    o: str
+    d: str
+    jobs: list = field(default_factory=list)   # job dicts carried
+    payload_kg: float = 0.0
+    revenue: float = 0.0                         # before market index
+    charter: Optional[dict] = None
+
+
+@dataclass
+class Mission:
+    airframe: Airframe
+    legs: list
+    kind: str = "cargo"           # cargo | charter
+    charter: Optional[dict] = None
+
+
+@dataclass
+class Result:
+    revenue: float
+    hire: float
+    fuel: float
+    fees: float
+    insurance: float
+    commission: float
+    block_hours: float
+    ferry_hours: float
+    payload_kg: float
+    capacity_kg: float
+
+    @property
+    def cash_cost(self) -> float:   # paid on the day
+        return self.hire + self.fuel + self.fees + self.insurance
+
+    @property
+    def profit(self) -> float:
+        return self.revenue - self.commission - self.cash_cost
+
+
+class World:
+    """Static network data plus cached per-leg physics and fees."""
+
+    def __init__(self):
+        self.airports = {a["icao"]: a for a in json.loads(
+            (ROOT / "data/airports.json").read_text(encoding="utf-8"))["airports"]}
+        self.fleet = [a for a in json.loads(
+            (ROOT / "data/fleet.json").read_text(encoding="utf-8"))["fleet"] if a.get("status") == "active"]
+        self.pairs = route_pairs(load_routes())
+        self.routes_from: dict[str, list[str]] = {}
+        for o, d in self.pairs:
+            self.routes_from.setdefault(o, []).append(d)
+        self.spec_by_code = {}
+        for a in self.fleet:
+            self.spec_by_code.setdefault(a["newsky_code"], a)
+        self._cap: dict = {}
+        self._static: dict = {}
+
+    def nm(self, o: str, d: str) -> float:
+        a, b = self.airports[o], self.airports[d]
+        return haversine_nm(a["lat"], a["lon"], b["lat"], b["lon"])
+
+    def allowed(self, code: str, o: str, d: str) -> bool:
+        p = self.pairs.get((o, d))
+        return bool(p) and code in allowed_types(p["airframes"])
+
+    def capacity(self, code: str, o: str, d: str, when: date) -> tuple[float, str]:
+        """(max payload kg, status) for this type on o→d in the month of `when`."""
+        key = (code, o, d, when.month)
+        if key not in self._cap:
+            spec = self.spec_by_code[code]
+            cap = route_capability(spec, self.nm(o, d), self.airports[o], self.airports[d],
+                                   datetime(when.year, when.month, 15))
+            self._cap[key] = (float(cap.get("max_payload_kg") or 0), cap["status"])
+        return self._cap[key]
+
+    def leg_static(self, code: str, o: str, d: str) -> dict:
+        """Block hours, fuel kg-price base and payload-independent fees."""
+        key = (code, o, d)
+        if key not in self._static:
+            spec = self.spec_by_code[code]
+            nm = self.nm(o, d)
+            speed = CRUISE_SPEED_KT.get(spec["airframe_icao"], _DEFAULT_CRUISE_SPEED_KT)
+            bh = nm / speed + JET_FUEL_TAXI_HRS
+            ao, ad = self.airports[o], self.airports[d]
+            from src.tools.operating_costs import MTOW_TONNES
+            mtow_t = spec.get("mtow_kg", 0) / 1000 or MTOW_TONNES.get(spec["airframe_icao"], 50)
+            self._static[key] = {
+                "nm": nm, "bh": bh,
+                "fuel_kg": spec["fuel_burn_kg_hr"] * bh,
+                "fuel_price": float(ao.get("fuel_price_usd_per_kg") or 0.8),
+                "landing": _calculate_landing_fee(ad, spec["airframe_icao"]),
+                "atc": _calculate_atc_charges(nm, ao, ad, mtow_t),
+            }
+        return self._static[key]
+
+
+# ── Company state and day loop ────────────────────────────────────────────────
+
+class Economy:
+    def __init__(self, params: dict, world: World, seed: int = 0,
+                 start: date = date(2027, 1, 4)):
+        self.p, self.w = params, world
+        self.seed = seed
+        random.seed(seed)                       # job generators use the module RNG
+        self.rng = random.Random(seed + 7919)
+        c = params["company"]
+        self.day = 0
+        self.start = start
+        self.cash = float(c["start_capital_usd"])
+        self.receivables: list[tuple[int, float, float]] = []   # (due day, gross, commission)
+        self.reputation = float(params["reputation"]["start"])
+        self.market = float(params["market"]["index_start"])
+        self.fuel_index = 1.0
+        self.jobs: dict[tuple[str, str], list[dict]] = {}
+        self.charters: list[dict] = []
+        self.bankrupt_day: Optional[int] = None
+        self.airframes = [Airframe(a["name"], a["newsky_code"], a, a["station_icao"]) for a in world.fleet]
+        self.ledger: list[dict] = []
+        self.history: list[dict] = []
+        self.totals = {k: 0.0 for k in ("revenue", "hire", "fuel", "fees", "insurance", "commission",
+                                        "overhead", "interest", "block_hours", "ferry_hours",
+                                        "payload_kg", "capacity_kg")}
+        self.counts = {"sessions": 0, "legs": 0, "ferry_legs": 0, "charters_flown": 0,
+                       "charters_offered": 0, "charters_missed": 0, "jobs": 0}
+
+    # -- calendar --------------------------------------------------------------
+    @property
+    def today(self) -> date:
+        return self.start + timedelta(days=self.day)
+
+    def _dt(self) -> datetime:
+        d = self.today
+        return datetime(d.year, d.month, d.day, 12, tzinfo=timezone.utc)
+
+    def _book(self, kind: str, amount: float, note: str = "") -> None:
+        self.cash += amount
+        self.ledger.append({"day": self.day, "kind": kind, "amount": round(amount, 2), "note": note})
+
+    @property
+    def market_share(self) -> float:
+        m = self.p["market"]
+        return min(0.95, m["share_base"] + m["share_per_reputation_point"] * (self.reputation - 50))
+
+    @property
+    def receivable_total(self) -> float:
+        return sum(g - c for _, g, c in self.receivables)
+
+    @property
+    def equity(self) -> float:
+        return self.cash + self.receivable_total
+
+    # -- start of a company day -----------------------------------------------
+    def start_day(self) -> None:
+        self.day += 1
+        c, m, r = self.p["company"], self.p["market"], self.p["reputation"]
+        # customers pay what is due
+        due = [x for x in self.receivables if x[0] <= self.day]
+        self.receivables = [x for x in self.receivables if x[0] > self.day]
+        for _, gross, comm in due:
+            self._book("receipt", gross, "customer payment")
+            self._book("commission", -comm, "sales commission")
+            self.totals["commission"] += comm
+        # daily overhead and interest on overdraft
+        self._book("overhead", -c["overhead_usd_per_day"])
+        self.totals["overhead"] += c["overhead_usd_per_day"]
+        if self.cash < 0:
+            interest = -self.cash * c["credit_interest_pa"] / 365
+            self._book("interest", -interest)
+            self.totals["interest"] += interest
+        # market and fuel price indices: mean-reverting random walks
+        self.market += (m["index_reversion_daily"] * (m.get("index_mean", 1.0) - self.market)
+                        + self.rng.gauss(0, m["index_sigma_daily"]))
+        self.market = min(m["index_max"], max(m["index_min"], self.market))
+        self.fuel_index += m["fuel_reversion_daily"] * (1 - self.fuel_index) + self.rng.gauss(0, m["fuel_sigma_daily"])
+        self.fuel_index = min(1.6, max(0.7, self.fuel_index))
+        # reputation drifts back toward neutral
+        self.reputation += r["decay_toward_50_per_day"] * (50 - self.reputation)
+        self._expire()
+        self._generate_jobs()
+        self._offer_charters()
+        if self.cash < -c["credit_line_usd"]:
+            self.bankrupt_day = self.day
+
+    def _expire(self) -> None:
+        for k in list(self.jobs):
+            self.jobs[k] = [j for j in self.jobs[k] if j["expire_day"] >= self.day]
+        live = []
+        for ch in self.charters:
+            if ch["expire_day"] >= self.day:
+                live.append(ch)
+            else:
+                self.counts["charters_missed"] += 1
+                self.reputation += self.p["reputation"]["per_charter_missed"]
+        self.charters = live
+
+    def _generate_jobs(self) -> None:
+        """One company day's share of a 3-day cargo cycle; NWC sees its market share."""
+        frac, share = self.p["market"]["generation_fraction_per_day"], self.market_share
+        dt = self._dt()
+        for o, dests in self.w.routes_from.items():
+            origin = self.w.airports[o]
+            per_kg = [d for d in dests if not contract_leg(o, d)]
+            if not per_kg:
+                continue
+            slots = [d for d in per_kg for _ in range(2)]
+            bonus = max(0, calculate_job_count(origin, dt) - 2 * len(per_kg))
+            slots += [random.choice(per_kg) for _ in range(bonus)]
+            for d in slots:
+                if random.random() < frac and random.random() < share:
+                    self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
+            if random.random() < SURGE_PROB.get(origin.get("node_role", "focus_city"), 0) * frac:
+                d = random.choice(per_kg)
+                self._add_job(_generate_surge_job(origin, self.w.airports[d], dt), o, d)
+
+    def _add_job(self, job: Optional[dict], o: str, d: str) -> None:
+        if not job:
+            return
+        hours = EXPIRY_HOURS.get(job["cargo_type"], 48)
+        job["expire_day"] = self.day + max(0, math.ceil(hours / 24) - 1)
+        self.jobs.setdefault((o, d), []).append(job)
+
+    def _offer_charters(self) -> None:
+        offers = self.p["charters"]["offers"]
+        contracts = {c["id"]: c for c in load_contracts()}
+        for cid, cfg in offers.items():
+            if any(ch["contract_id"] == cid for ch in self.charters):
+                continue
+            rep_factor = 0.5 + self.reputation / 100          # 0.5× … 1.5×
+            if self.rng.random() >= cfg["prob_per_day"] * rep_factor:
+                continue
+            a, b = self.rng.choice(cfg["round_trips"])
+            c = contracts[cid]
+            ch = self._price_charter(c, cfg, [(a, b), (b, a)])
+            if ch:
+                self.charters.append(ch)
+                self.counts["charters_offered"] += 1
+
+    def _price_charter(self, contract: dict, cfg: dict, legs: list) -> Optional[dict]:
+        """Quote = expected cost with positioning from the nearest eligible aircraft, plus margin."""
+        best = None
+        for af in self.available():
+            if af.code not in contract["aircraft_types"]:
+                continue
+            if not all(self.w.allowed(af.code, o, d) for o, d in legs):
+                continue
+            ferry = [] if af.location == legs[0][0] else [Leg(af.location, legs[0][0])]
+            cargo = []
+            for o, d in legs:
+                cap, _ = self.w.capacity(af.code, o, d, self.today)
+                leg_def = next(l for l in contract["legs"] if l["dep"] == o and l["arr"] == d)
+                lo, hi = leg_def.get("load_factor", [0.6, 0.9])
+                cargo.append(Leg(o, d, payload_kg=round(cap * (lo + hi) / 2)))
+            res = self.evaluate(Mission(af, ferry + cargo))
+            if res and (best is None or res.cash_cost < best[0]):
+                best = (res.cash_cost, af)
+        if not best:
+            return None
+        margin = cfg["margin_pct"] / 100
+        comm = self.p["company"]["sales_commission_pct"] / 100
+        price = best[0] * (1 + margin) / (1 - comm)
+        return {"contract_id": contract["id"], "customer": contract["customer"], "legs": legs,
+                "types": contract["aircraft_types"], "price": round(price),
+                "offered_day": self.day, "expire_day": self.day + self.p["charters"]["valid_days"] - 1}
+
+    # -- missions ----------------------------------------------------------------
+    def available(self) -> list[Airframe]:
+        return [a for a in self.airframes if a.available_day <= self.day]
+
+    def fill_leg(self, code: str, o: str, d: str, taken: set) -> Leg:
+        """Load the best-paying jobs per kg that fit the capacity."""
+        cap, _ = self.w.capacity(code, o, d, self.today)
+        leg = Leg(o, d)
+        jobs = [j for j in self.jobs.get((o, d), []) if j["job_id"] not in taken]
+        for j in sorted(jobs, key=lambda j: j["revenue_usd"] / max(j["weight_kg"], 1), reverse=True):
+            if leg.payload_kg + j["weight_kg"] <= cap:
+                leg.jobs.append(j)
+                leg.payload_kg += j["weight_kg"]
+                leg.revenue += j["revenue_usd"]
+        return leg
+
+    def evaluate(self, m: Mission) -> Optional[Result]:
+        """Money for a mission, or None if it breaks a physical or session limit."""
+        af, hp, cp = m.airframe, self.p["hire"]["types"][m.airframe.code], self.p["company"]
+        bh = ferry = fuel = fees = payload = capacity = revenue = 0.0
+        for leg in m.legs:
+            cap, status = self.w.capacity(af.code, leg.o, leg.d, self.today)
+            if status in ("out_of_range", "unknown") or leg.payload_kg > cap:
+                return None
+            if leg.payload_kg > 0 and not self.w.allowed(af.code, leg.o, leg.d):
+                return None                     # revenue legs must be scheduled for the type
+            s = self.w.leg_static(af.code, leg.o, leg.d)
+            bh += s["bh"]
+            fuel += s["fuel_kg"] * s["fuel_price"] * self.fuel_index
+            fees += s["landing"] + s["atc"] + _calculate_handling_fee(
+                self.w.airports[leg.o], self.w.airports[leg.d], af.icao, leg.payload_kg)
+            payload += leg.payload_kg
+            capacity += cap
+            revenue += leg.revenue * self.market
+            if leg.payload_kg == 0:
+                ferry += s["bh"]
+        if bh > self.p["session"]["max_block_hours"]:
+            return None
+        if m.charter:
+            revenue = m.charter["price"]
+        hire = hp["usd_per_bh"] * max(bh, hp["min_bh"]) * (1 - self.p["hire"]["captain_discount_pct"] / 100)
+        insurance = revenue * cp["cargo_insurance_pct_of_revenue"] / 100
+        commission = revenue * cp["sales_commission_pct"] / 100
+        return Result(revenue, hire, fuel, fees, insurance, commission, bh, ferry, payload, capacity)
+
+    def affordable(self, res: Result) -> bool:
+        return self.cash - res.cash_cost >= -self.p["company"]["credit_line_usd"]
+
+    def fly(self, m: Mission) -> Result:
+        res = self.evaluate(m)
+        assert res is not None and self.affordable(res)
+        af = m.airframe
+        self._book("hire", -res.hire, f"{af.name} {res.block_hours:.1f} BH")
+        self._book("fuel", -res.fuel)
+        self._book("fees", -res.fees)
+        self._book("insurance", -res.insurance)
+        self.receivables.append((self.day + self.p["company"]["receivable_days"], res.revenue, res.commission))
+        for leg in m.legs:
+            ids = {j["job_id"] for j in leg.jobs}
+            if ids:
+                self.jobs[(leg.o, leg.d)] = [j for j in self.jobs[(leg.o, leg.d)] if j["job_id"] not in ids]
+            self.counts["jobs"] += len(ids)
+            self.reputation += self.p["reputation"]["per_job_delivered"] * len(ids)
+            self.counts["legs"] += 1
+            self.counts["ferry_legs"] += leg.payload_kg == 0 and not m.charter
+        if m.charter:
+            self.charters.remove(m.charter)
+            self.counts["charters_flown"] += 1
+            self.reputation += self.p["reputation"]["per_charter_flown"]
+        af.location = m.legs[-1].d
+        af.bh_since_check += res.block_hours
+        mp = self.p["maintenance"]
+        if af.bh_since_check >= mp["check_every_bh"][af.code]:
+            af.bh_since_check = 0
+            af.available_day = self.day + 1 + mp["downtime_days"]
+        for k in ("revenue", "hire", "fuel", "fees", "insurance", "block_hours", "ferry_hours",
+                  "payload_kg", "capacity_kg"):
+            self.totals[k] += getattr(res, k)
+        return res
+
+    def end_day(self, res: Optional[Result], m: Optional[Mission]) -> None:
+        r = self.p["reputation"]
+        self.counts["sessions"] += 1
+        if res is None:
+            self.reputation += r["per_empty_session"]
+        self.reputation = max(r["min"], min(r["max"], self.reputation))
+        self.history.append({
+            "day": self.day, "date": self.today.isoformat(), "cash": round(self.cash),
+            "equity": round(self.equity), "reputation": round(self.reputation, 1),
+            "market": round(self.market, 3), "fuel": round(self.fuel_index, 3),
+            "profit": round(res.profit) if res else 0,
+            "mission": (f"{m.airframe.name} " + " ".join(f"{l.o}-{l.d}" for l in m.legs)
+                        + (f" [{m.charter['contract_id']}]" if m.charter else "")) if m else None,
+        })
