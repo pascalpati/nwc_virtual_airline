@@ -42,6 +42,16 @@ resource "google_cloud_run_v2_service" "board" {
         name  = "NWC_SAVE_FILE"
         value = "/mnt/company/nwc_company.json"
       }
+      # The economy code imports the graph client, and src/config/secrets.py
+      # requires these names at import time. The board never connects to
+      # Neo4j, so it gets empty values instead of the real secrets.
+      dynamic "env" {
+        for_each = toset(["NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD"])
+        content {
+          name  = env.value
+          value = ""
+        }
+      }
       resources {
         limits = {
           cpu    = "1"

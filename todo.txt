@@ -522,9 +522,9 @@ TASK 15 — GOOGLE CLOUD DEPLOYMENT (infra/gcp, started 2026-12-19)   [/] IN PRO
   15.3 [x] Terraform: registry with cleanup, save bucket mounted into the
             board, 4 secrets, private board, 4 jobs, 3 schedules (off by
             default), budget alert.
-  15.4 [/] Terraform 1.17.3 installed; validate, fmt and 4 offline tests
-            (mocked provider) pass. Still to do: first apply, build and
-            push v1, open the board through the proxy.
+  15.4 [x] Deployed 2026-12-19 to nwc-virtual-airline: base resources,
+            image v1 (97 MB), private board on Cloud Run with the save in
+            the bucket; opened through the proxy on port 8767.
   15.5 [ ] Restore Neo4j (AuraDB paused or deleted?), fill the secrets,
             run the jobs by hand, then enable the schedules.
   15.6 [ ] Gemini adapter (LLM_PROVIDER=gemini), e.g. gemini-3.5-flash-lite;

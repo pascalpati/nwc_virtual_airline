@@ -77,13 +77,34 @@ gcloud storage cp data/company/nwc_company.json "gs://$bucket/nwc_company.json"
 Without it the board starts a new company. Set `image_tag = "v1"` in
 `terraform.tfvars`, then `terraform -chdir=infra/gcp/terraform apply`.
 
-Open the board:
+Open the board. Once, in a PowerShell opened with **Run as administrator**
+(gcloud lives under Program Files), install the proxy add-on:
 
 ```powershell
-gcloud run services proxy nwc-board --region us-central1 --port 8766
+gcloud components install cloud-run-proxy
 ```
 
-and browse to http://localhost:8766 (Ctrl+C stops the proxy).
+Then, in a normal terminal:
+
+```powershell
+gcloud run services proxy nwc-board --project nwc-virtual-airline --region us-central1 --port 8767
+```
+
+and browse to http://localhost:8767 (Ctrl+C stops the proxy). Port 8767,
+because 8766 is the local board's. The proxy only forwards: it prints
+`http://127.0.0.1:8767 proxies to https://nwc-board-...run.app`, and every
+click shows up in Cloud Run > nwc-board > Logs. Opening the `run.app`
+address directly gives 403, because the board is private.
+
+The cloud board and the local board each have their own copy of the save;
+play on one of them, or copy the save across with `gcloud storage cp`.
+
+If Terraform or client libraries warn about the "quota project", point
+them at this project once:
+
+```powershell
+gcloud auth application-default set-quota-project nwc-virtual-airline
+```
 
 ### 5. The LLM agents and jobs (needs Neo4j)
 
