@@ -4,7 +4,7 @@
     "start_capital_usd": 1000000,
     "credit_line_usd": 500000,
     "credit_interest_pa": 0.12,
-    "overhead_usd_per_day": 2000,
+    "overhead_usd_per_day": 5000,
     "sales_commission_pct": 5.0,
     "cargo_insurance_pct_of_revenue": 0.3,
     "receivable_days": 14,

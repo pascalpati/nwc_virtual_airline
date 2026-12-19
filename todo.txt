@@ -397,6 +397,15 @@ TASK 12 — FLEET BASES vs SCHEDULED ROUTES (found 2026-12-18)       [ ] PENDING
   12.6 [ ] When Neo4j is reachable: python scripts/seed_graph.py, then rebuild
             and redeploy the Lambdas (scripts/deploy/02_build_package.py and
             03_deploy_lambdas.py); 02 now ships data/contracts.json.
+  12.7 [x] Start positions (2026-12-19): python visualisation/placement_study.py
+            places each aircraft where it adds most to the best mission of
+            the session (output/placement_study.json, placement_moves.json).
+            Full-year sim, 12 seeds: casual +$0.26M -> +$1.18M median,
+            smart +$1.15M -> +$1.46M; 3 extra aircraft (MD-11 KLAX, MD-11
+            ZSPD, 737 EGNX) add little for casual play (+$0.07M).
+            Applied to data/fleet.json station_icao (22 aircraft moved) and
+            the economy re-tuned: overhead $2,000 -> $5,000/day.
+            Still to do: move the aircraft in Newsky to match (5.2/12.1).
 
 --------------------------------------------------------------------------------
 TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROGRESS
@@ -411,16 +420,25 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
   13.1 [x] Engine (src/economy/engine.py), simulated players
             (src/economy/policies.py), stress test
             (visualisation/economy_sim.py), tuned parameters.
-            Baseline (normal market, 1 year, $1.0M): casual +6-9%
-            (profile in data/economy.json players.casual), planner +10%,
-            smart +12%, favourite +2%, smart_1 -9%, widebody and
-            careless bankrupt. Missed charters cost no reputation.
-  13.2 [ ] Save/load company state to a JSON file (cash, receivables,
-            reputation, aircraft positions + hours, open jobs, charters,
-            ledger) so sessions carry over.
-  13.3 [ ] Dispatch board: start a session, show each aircraft's position
-            and best options (from visualisation/local_map.py), choose
-            aircraft, legs and jobs.
+            Baseline (normal market, 1 year, $1.0M, start positions from
+            12.7, overhead $5,000/day): casual +8% (profile in
+            data/economy.json players.casual), smart +11%, planner +7%,
+            favourite and smart_1 break even, widebody and careless
+            bankrupt; slump: casual -9%, smart_1 bankrupt 8/20.
+            Missed charters cost no reputation.
+  13.2 [x] Save/load company state: src/economy/state.py (Company), saved
+            to data/company/nwc_company.json (git-ignored, previous save
+            kept as .bak). Both random streams are saved, so a reloaded
+            company plays exactly like one never closed (tested).
+  13.3 [x] Dispatch board: python visualisation/dispatch_board.py
+            (http://127.0.0.1:8766, launch config "dispatch-board").
+            Map of parked aircraft, open cargo and charter offers; start a
+            session, ranked options per aircraft (cargo, position+cargo,
+            charter, positioning with next-session outlook), custom legs
+            with automatic loading, fly or skip. Logic in
+            src/economy/dispatch.py. Flights settle with estimates.
+            Still open: choosing individual jobs by hand; more than two
+            custom legs in the page (the API accepts any number).
   13.4 [ ] Manual flight entry to settle a session (actual block time,
             fuel) until the flight listener (Task 14) is working.
   13.5 [ ] Reputation from flying quality: apply the Task 14 flight score

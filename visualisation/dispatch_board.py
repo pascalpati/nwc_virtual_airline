@@ -1,0 +1,151 @@
+"""dispatch_board.py — NWC dispatch board (todo 13.3), a local web app.
+
+Shows the saved company (data/company/nwc_company.json, todo 13.2) on a map:
+where every pool aircraft is parked, which airports have open cargo, the
+charter pop-ups, and the best missions for this session. Start a session,
+pick a mission (or build your own legs) and fly it; the session settles with
+estimated block hours and fuel until manual entry (13.4) or the flight
+listener (Task 14) provide the actuals.
+
+    python visualisation/dispatch_board.py              # http://127.0.0.1:8766
+    python visualisation/dispatch_board.py --new --seed 7   # start a new company
+                                                            # (old save kept as .bak)
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+import webbrowser
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from flask import Flask, jsonify, request, send_file  # noqa: E402
+
+from src.economy.dispatch import board, custom_mission, session_options  # noqa: E402
+from src.economy.engine import World  # noqa: E402
+from src.economy.state import SAVE_FILE, Company  # noqa: E402
+
+PAGE = Path(__file__).resolve().parent / "templates" / "dispatch_board.html"
+
+app = Flask(__name__)
+LOCK = threading.Lock()
+STATE: dict = {"co": None, "options": {}, "options_day": None}
+
+
+def co() -> Company:
+    return STATE["co"]
+
+
+def _remember(pairs) -> list[dict]:
+    """Give each option an id the page can send back to fly it."""
+    if STATE["options_day"] != (co().e.day, co().session_open):
+        STATE["options"], STATE["options_day"] = {}, (co().e.day, co().session_open)
+    out = []
+    for m, d in pairs:
+        oid = f"{co().e.day}-{len(STATE['options'])}"
+        STATE["options"][oid] = m
+        out.append(dict(d, id=oid))
+    return out
+
+
+def _error(msg: str, code: int = 400):
+    return jsonify({"error": msg}), code
+
+
+@app.get("/")
+def page():
+    return send_file(PAGE)
+
+
+@app.get("/api/board")
+def api_board():
+    with LOCK:
+        return jsonify(board(co().e, co().session_open))
+
+
+@app.get("/api/options")
+def api_options():
+    with LOCK:
+        airframe = request.args.get("airframe") or None
+        per = 8 if airframe else 4
+        pairs = session_options(co().e, airframe=airframe, per_airframe=per)
+        if not airframe:
+            pairs = pairs[:25]
+        return jsonify({"options": _remember(pairs)})
+
+
+@app.post("/api/custom")
+def api_custom():
+    body = request.get_json(force=True)
+    with LOCK:
+        m, d, err = custom_mission(co().e, body.get("airframe", ""), [x.strip().upper() for x in body.get("dests", []) if x.strip()])
+        if err:
+            return _error(err)
+        return jsonify({"option": _remember([(m, d)])[0]})
+
+
+@app.post("/api/session/start")
+def api_start():
+    with LOCK:
+        try:
+            co().start_session()
+        except RuntimeError as ex:
+            return _error(str(ex))
+        return jsonify(board(co().e, co().session_open))
+
+
+@app.post("/api/fly")
+def api_fly():
+    body = request.get_json(force=True)
+    with LOCK:
+        m = STATE["options"].get(body.get("id", ""))
+        if m is None or STATE["options_day"] != (co().e.day, co().session_open):
+            return _error("this option is out of date; refresh the options")
+        try:
+            res = co().fly(m)
+        except (RuntimeError, ValueError) as ex:
+            return _error(str(ex))
+        STATE["options"] = {}
+        return jsonify({"profit": round(res.profit), "board": board(co().e, co().session_open)})
+
+
+@app.post("/api/skip")
+def api_skip():
+    with LOCK:
+        try:
+            co().skip()
+        except RuntimeError as ex:
+            return _error(str(ex))
+        return jsonify(board(co().e, co().session_open))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--save", type=Path, default=SAVE_FILE, help="company save file")
+    ap.add_argument("--new", action="store_true", help="start a new company (the old save is kept as .bak)")
+    ap.add_argument("--seed", type=int, default=0, help="random seed for a new company")
+    ap.add_argument("--start", default="2027-01-04", help="first company date for a new company")
+    ap.add_argument("--open", action="store_true", help="open the board in the default browser")
+    args = ap.parse_args()
+
+    world = World()
+    if args.new or not args.save.exists():
+        STATE["co"] = Company.new(seed=args.seed, start=date.fromisoformat(args.start), path=args.save, world=world)
+        print(f"New company saved to {args.save}")
+    else:
+        STATE["co"] = Company.load(args.save, world=world)
+        print(f"Loaded {args.save} (company day {co().e.day})")
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"Dispatch board: {url}")
+    if args.open:
+        webbrowser.open(url)
+    app.run(host="127.0.0.1", port=args.port, debug=False, threaded=True)
+
+
+if __name__ == "__main__":
+    main()

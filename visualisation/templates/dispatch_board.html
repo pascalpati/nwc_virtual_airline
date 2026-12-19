@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>NWC — dispatch board</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+ :root{--bg:#0f1418;--panel:#161d23;--line:#26313a;--text:#d8e0e6;--muted:#8a99a6;
+  --good:#2fb36b;--thin:#e0b43a;--back:#4ea3e0;--bad:#e0544a;--con:#b07ce8;--none:#5b6670;
+  --t777:#e0b43a;--t11:#4ea3e0;--t738:#2fb36b;--trj:#e07ab0}
+ *{box-sizing:border-box} body{margin:0;font:13px/1.4 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--text);display:grid;grid-template-columns:1fr 460px;height:100vh}
+ #map{height:100vh} aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+ header{padding:12px 14px 10px;border-bottom:1px solid var(--line)} h1{font-size:15px;margin:0} .muted{color:var(--muted)}
+ .row{display:flex;align-items:center;gap:8px;justify-content:space-between}
+ .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+ .kpi{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px} .kpi b{display:block;font-size:14px} .kpi span{font-size:11px;color:var(--muted)}
+ button{background:#22303a;color:var(--text);border:1px solid #33434f;border-radius:6px;padding:5px 11px;cursor:pointer;font:inherit}
+ button:hover:not(:disabled){background:#2b3c48} button:disabled{opacity:.4;cursor:default}
+ button.primary{background:#1f6f47;border-color:#2fb36b} button.primary:hover:not(:disabled){background:#268556}
+ .tabs{display:flex;border-bottom:1px solid var(--line)} .tabs div{padding:8px 14px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}
+ .tabs div.on{color:var(--text);border-color:var(--back)}
+ .pane{overflow-y:auto;overflow-x:hidden;flex:1;padding:8px 10px} .hidden{display:none!important}
+ .card{border:1px solid var(--line);border-radius:7px;padding:7px 9px;margin-bottom:7px;background:var(--bg);cursor:pointer}
+ .card:hover,.card.sel{border-color:var(--back)} .card .top{display:flex;justify-content:space-between;gap:8px}
+ .card .route{font-weight:600} .profit{font-weight:700} .pos{color:var(--good)} .neg{color:var(--bad)}
+ .tag{border-radius:4px;padding:0 5px;font-size:11px;color:#0b0f12;font-weight:600;margin-left:4px}
+ .k-cargo{background:var(--good)} .k-charter{background:var(--con)} .k-position{background:var(--none);color:var(--text)} .k-position\+cargo{background:var(--back)}
+ .detail{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px} .detail table{width:100%;border-collapse:collapse}
+ .detail td{padding:2px 4px;white-space:normal;vertical-align:top} td.num{text-align:right}
+ .charter{border:1px solid var(--con);border-radius:7px;padding:6px 9px;margin:8px 10px 0;background:#1d1726}
+ .banner{margin:8px 10px 0;padding:7px 10px;border-radius:7px;background:#2a2316;border:1px solid var(--thin)}
+ .banner.bad{background:#2a1716;border-color:var(--bad)}
+ select,input{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 7px;font:inherit}
+ .builder{display:grid;grid-template-columns:minmax(0,1fr) 78px 78px auto;gap:6px;margin-bottom:8px} .builder select{width:100%;min-width:0}
+ table.list{width:100%;border-collapse:collapse} table.list td,table.list th{padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+ table.list th{color:var(--muted);font-weight:600} table.list tr.click:hover td{background:#1d262e;cursor:pointer}
+ .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--text)}
+ .leaflet-popup-content{margin:10px 12px;font-size:12px;max-height:340px;overflow:auto}
+ .ac{font:600 11px system-ui;color:#0b0f12;border-radius:9px;padding:1px 6px;white-space:nowrap;box-shadow:0 0 0 2px #0f1418}
+ .acpin{display:flex;gap:1px;transform:translate(5px,-19px);cursor:pointer}
+ .acdot{font:700 10px/15px system-ui;color:#0b0f12;min-width:15px;height:15px;border-radius:8px;text-align:center;padding:0 3px;box-shadow:0 0 0 1.5px #0f1418}
+ .legend{position:absolute;bottom:18px;left:12px;z-index:500;background:rgba(22,29,35,.92);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font-size:11px}
+ .legend .sw{display:inline-block;width:18px;height:4px;border-radius:2px;margin:0 4px 0 0;vertical-align:2px}
+ .legend .chip{display:inline-flex;align-items:center;cursor:pointer;user-select:none;margin-left:9px;padding:1px 4px;border-radius:4px}
+ .legend .chip:hover{background:#26313a} .legend .chip.off{opacity:.3}
+ #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:999;padding:8px 14px;border-radius:7px;background:#22303a;border:1px solid #33434f;display:none}
+ svg text{fill:var(--muted);font-size:10px}
+</style></head><body>
+<div id="map"></div>
+<div class="legend"><b>Routes and aircraft</b> (click to show/hide routes):<span id="legchips"></span>
+ <br>Line colour = largest type allowed on the route · dots = aircraft parked (count) · circles = open cargo today · purple dashed = charter offer</div>
+<div id="toast"></div>
+<aside>
+ <header>
+  <div class="row"><h1>NWC — dispatch board</h1><div id="sessbtn"></div></div>
+  <div class="muted" id="sub"></div>
+  <div class="kpis" id="kpis"></div>
+  <div id="spark" style="margin-top:8px"></div>
+ </header>
+ <div id="banner"></div>
+ <div id="charters"></div>
+ <div class="tabs" id="tabs"><div data-t="best" class="on">Best options</div><div data-t="fleet">Aircraft</div><div data-t="log">History</div></div>
+ <div class="pane" id="p-best"></div>
+ <div class="pane hidden" id="p-fleet"></div>
+ <div class="pane hidden" id="p-log"></div>
+</aside>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const fmt = n => n==null?'–':Math.round(n).toLocaleString('en-US');
+const usd = n => (n<0?'−$':'$')+fmt(Math.abs(n));
+const kusd = n => (n<0?'−$':'$')+(Math.abs(n)>=1e6?(Math.abs(n)/1e6).toFixed(2)+'M':fmt(Math.abs(n)/1e3)+'k');
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const TYPE_COL = {B772F:'--t777', MD11F:'--t11', B738F:'--t738', RJ1HQT:'--trj'};
+const TYPE_NAME = {B772F:'777F', MD11F:'MD-11F', B738F:'737-800F', RJ1HQT:'RJ100QT'};
+let B = null, AP = {}, selected = null, fleetPick = null;
+
+async function api(path, body){
+  const r = await fetch(path, body===undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json(); if(!r.ok) throw new Error(j.error||r.statusText); return j;
+}
+function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); }
+
+// ── map ──────────────────────────────────────────────────────────────────────
+const map = L.map('map',{worldCopyJump:true,zoomSnap:.5}).setView([35,10],2.5);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  {attribution:'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',maxZoom:16}).addTo(map);
+const netLayer = L.layerGroup().addTo(map), apLayer = L.layerGroup().addTo(map), chLayer = L.layerGroup().addTo(map),
+      acLayer = L.layerGroup().addTo(map), selLayer = L.layerGroup().addTo(map);
+
+function gc(a, b, n=40){          // great-circle points, longitudes kept continuous
+  const r=Math.PI/180, la1=a.lat*r, lo1=a.lon*r, la2=b.lat*r, lo2=b.lon*r;
+  const d=2*Math.asin(Math.sqrt(Math.sin((la2-la1)/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin((lo2-lo1)/2)**2));
+  if(d===0) return [[a.lat,a.lon]];
+  const pts=[]; let prev=null;
+  for(let i=0;i<=n;i++){ const f=i/n, A=Math.sin((1-f)*d)/Math.sin(d), Bc=Math.sin(f*d)/Math.sin(d);
+    const x=A*Math.cos(la1)*Math.cos(lo1)+Bc*Math.cos(la2)*Math.cos(lo2), y=A*Math.cos(la1)*Math.sin(lo1)+Bc*Math.cos(la2)*Math.sin(lo2), z=A*Math.sin(la1)+Bc*Math.sin(la2);
+    let lat=Math.atan2(z,Math.sqrt(x*x+y*y))/r, lon=Math.atan2(y,x)/r;
+    if(prev!==null){ while(lon-prev>180) lon-=360; while(lon-prev<-180) lon+=360; } prev=lon; pts.push([lat,lon]); }
+  return pts;
+}
+
+function drawMap(){
+  netLayer.clearLayers(); apLayer.clearLayers(); chLayer.clearLayers(); acLayer.clearLayers();
+  drawNetwork();
+  const acAt={}; B.airframes.forEach(f=>(acAt[f.location] ||= []).push(f));
+  B.airports.forEach(a=>{
+    const rad = a.value>0 ? 4+Math.sqrt(a.value)/28 : 3;
+    const m = L.circleMarker([a.lat,a.lon],{radius:Math.min(rad,26),color:a.value>0?'#9fb3c2':'#4a5964',weight:1,fillColor:a.value>0?'#8fa3b3':'#2a343c',fillOpacity:a.value>0?.28:.6}).addTo(apLayer);
+    m.bindTooltip(`${a.icao}${a.value>0?' · '+kusd(a.value)+' open':''}`);
+    m.bindPopup(()=>airportPopup(a, acAt[a.icao]||[]));
+  });
+  Object.entries(acAt).forEach(([icao, list])=>{
+    const a=AP[icao]; if(!a) return;
+    const byType={}; list.forEach(f=>(byType[f.code] ||= []).push(f));
+    const html = Object.entries(byType).map(([c,fs])=>`<span class="acdot" style="background:${css(TYPE_COL[c])};${fs.every(f=>!f.available)?'opacity:.45':''}">${fs.length}</span>`).join('');
+    L.marker([a.lat,a.lon],{icon:L.divIcon({className:'',html:`<div class="acpin">${html}</div>`,iconSize:[0,0]})})
+      .bindTooltip(`<b>${icao}</b><br>${list.map(f=>`${f.name} · ${TYPE_NAME[f.code]}${f.available?'':' (in check)'}`).join('<br>')}`,{direction:'top',offset:[8,-14]})
+      .on('click',()=>{ showTab('fleet'); pickAircraft(list[0].name); }).addTo(acLayer);
+  });
+  B.charters.forEach(ch=>ch.legs.forEach(([o,d])=>{ if(AP[o]&&AP[d])
+    L.polyline(gc(AP[o],AP[d]),{color:css('--con'),weight:2.5,dashArray:'6 6',opacity:.9}).bindTooltip(`${ch.customer}: ${o}–${d}, ${kusd(ch.price)}, ${ch.days_left} day(s) left`).addTo(chLayer); }));
+}
+
+const TYPES=['B772F','MD11F','B738F','RJ1HQT'], ROUTE_ON=new Set(TYPES);
+function drawNetwork(){
+  netLayer.clearLayers();
+  const pairs={};
+  B.airports.forEach(a=>Object.entries(a.routes).forEach(([d,ts])=>{ if(!AP[d]) return;
+    const k=[a.icao,d].sort().join('-'); const p=(pairs[k] ||= {a:a.icao,b:d,types:new Set()}); ts.forEach(t=>p.types.add(t)); }));
+  Object.values(pairs).forEach(p=>{
+    const shown=TYPES.filter(t=>p.types.has(t)&&ROUTE_ON.has(t)); if(!shown.length) return;
+    L.polyline(gc(AP[p.a],AP[p.b]),{color:css(TYPE_COL[shown[0]]),weight:2,opacity:.75})
+      .bindTooltip(`${p.a}–${p.b} · ${TYPES.filter(t=>p.types.has(t)).map(t=>TYPE_NAME[t]).join(', ')}`,{sticky:true}).addTo(netLayer);
+  });
+  $('#legchips').innerHTML=TYPES.map(t=>`<span class="chip ${ROUTE_ON.has(t)?'':'off'}" onclick="toggleType('${t}')"><span class="sw" style="background:${css(TYPE_COL[t])}"></span>${TYPE_NAME[t]}</span>`).join('');
+}
+function toggleType(t){ ROUTE_ON.has(t)?ROUTE_ON.delete(t):ROUTE_ON.add(t); drawNetwork(); }
+
+function airportPopup(a, acs){
+  let h=`<b>${a.icao}</b> ${a.name}<br><span class="muted">${a.city||''} · ${a.role||''}</span>`;
+  const ds=Object.entries(a.dests).sort((x,y)=>y[1].value-x[1].value);
+  h+= ds.length ? `<table style="margin-top:6px"><tr class="muted"><td>Open cargo to</td><td class="num">jobs</td><td class="num">t</td><td class="num">value</td></tr>`
+     + ds.map(([d,x])=>`<tr><td>${d}</td><td class="num">${x.jobs}</td><td class="num">${(x.kg/1000).toFixed(1)}</td><td class="num">${kusd(x.value)}</td></tr>`).join('')+'</table>'
+     : '<div class="muted" style="margin-top:6px">No open cargo here today.</div>';
+  if(acs.length) h+=`<div style="margin-top:6px"><b>Parked here:</b><br>${acs.map(f=>`${f.name} (${TYPE_NAME[f.code]})${f.available?'':' — in check'}`).join('<br>')}</div>`;
+  return h;
+}
+
+function drawSelection(o){
+  selLayer.clearLayers(); if(!o) return;
+  const pts=[];
+  o.legs.forEach((l,i)=>{ const a=AP[l.o], b=AP[l.d]; if(!a||!b) return; const line=gc(a,b); pts.push(...line);
+    const col = l.kind==='ferry'?'#c9d3da':l.kind==='charter'?css('--con'):css('--good');
+    L.polyline(line,{color:col,weight:4,opacity:.95,dashArray:l.kind==='ferry'?'4 7':null}).bindTooltip(`Leg ${i+1}: ${l.o}→${l.d} · ${l.kind} · ${(l.payload_kg/1000).toFixed(1)} t`).addTo(selLayer);
+    L.circleMarker(line[line.length-1],{radius:5,color:col,fillColor:col,fillOpacity:1}).addTo(selLayer); });
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.35),{maxZoom:6});
+}
+
+// ── panel ────────────────────────────────────────────────────────────────────
+function drawHeader(){
+  const c=B.company;
+  $('#sub').innerHTML = `Company day <b>${c.day}</b> · ${c.date} · ${c.bankrupt?'<b class="neg">BANKRUPT</b>':c.session_open?'<b class="pos">session open</b>':'between sessions'}`;
+  const k=(l,v,cls='')=>`<div class="kpi"><span>${l}</span><b class="${cls}">${v}</b></div>`;
+  $('#kpis').innerHTML = k('Cash',kusd(c.cash),c.cash<0?'neg':'')+k('Owed to NWC',kusd(c.receivables))+k('Equity',kusd(c.equity),c.equity<c.start_capital?'neg':'pos')
+    +k('Credit headroom',kusd(c.headroom),c.headroom<200000?'neg':'')+k('Reputation',c.reputation.toFixed(1))+k('Market share',c.market_share_pct+'%')
+    +k('Cargo rates',(c.market_index*100).toFixed(0)+'%',c.market_index<.95?'neg':c.market_index>1.05?'pos':'')+k('Fuel price',(c.fuel_index*100).toFixed(0)+'%',c.fuel_index>1.05?'neg':c.fuel_index<.95?'pos':'');
+  $('#sessbtn').innerHTML = c.bankrupt ? '' : c.session_open
+    ? `<button onclick="skipSession()">Skip session</button>`
+    : `<button class="primary" onclick="startSession()">Start session (day ${c.day+1})</button>`;
+  $('#banner').innerHTML = c.bankrupt ? `<div class="banner bad">Cash fell below the credit line: the company is bankrupt. Start a new company with <code>--new</code>.</div>`
+    : c.session_open ? '' : `<div class="banner">Start a session to open company day ${c.day+1}: customers pay what is due, $${fmt(c.overhead_per_day)} overhead is charged, new cargo and charter offers appear.</div>`;
+  $('#charters').innerHTML = B.charters.map(ch=>`<div class="charter"><b>Charter offer — ${ch.customer}</b><br>${ch.legs.map(l=>l.join('→')).join(', ')} · pays <b>${usd(ch.price)}</b> · ${ch.types.map(t=>TYPE_NAME[t]||t).join('/')} · ${ch.days_left} day(s) left</div>`).join('');
+  drawSpark();
+}
+
+function drawSpark(){
+  const h=B.history; if(h.length<2){ $('#spark').innerHTML=''; return; }
+  const W=430,H=56, xs=h.map(r=>r.equity).concat(h.map(r=>r.cash)), lo=Math.min(...xs), hi=Math.max(...xs), sp=hi-lo||1;
+  const path=k=>h.map((r,i)=>`${i?'L':'M'}${(i/(h.length-1)*W).toFixed(1)},${(H-3-(r[k]-lo)/sp*(H-18)).toFixed(1)}`).join('');
+  $('#spark').innerHTML=`<svg width="${W}" height="${H}"><path d="${path('equity')}" fill="none" stroke="${css('--good')}" stroke-width="1.6"/><path d="${path('cash')}" fill="none" stroke="${css('--back')}" stroke-width="1.2" opacity=".8"/>
+   <text x="2" y="9">equity (green) / cash (blue), last ${h.length} sessions</text><text x="${W-2}" y="9" text-anchor="end">${kusd(hi)} … ${kusd(lo)}</text></svg>`;
+}
+
+function card(o){
+  const open=B.company.session_open, can=open&&o.affordable&&!B.company.bankrupt;
+  const extra = o.kind==='position' ? `<span class="muted">outlook from ${o.legs[o.legs.length-1].d}: +${kusd(o.outlook)} next session</span>`
+      : `<span class="muted">load ${o.load_pct}% · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}</span>`;
+  return `<div class="card" id="c-${o.id}" onclick="selectOpt('${o.id}')">
+   <div class="top"><div><span class="route">${o.route}</span><span class="tag k-${o.kind}">${o.kind}</span></div><div class="profit ${o.profit>=0?'pos':'neg'}">${usd(o.profit)}</div></div>
+   <div class="top"><span class="muted">${o.airframe} · ${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} BH</span>${extra}</div>
+   <div class="detail hidden" id="d-${o.id}">
+    ${o.charter?`<div><b>${o.charter.customer}</b> charter, fixed price ${usd(o.charter.price)}</div>`:''}
+    <table>${o.legs.map((l,i)=>`<tr><td>Leg ${i+1}</td><td>${l.o}→${l.d}</td><td class="muted">${l.nm} nm · ${l.block_hours.toFixed(1)} BH</td><td class="num">${l.kind==='ferry'?'empty':(l.payload_kg/1000).toFixed(1)+' t / '+(l.capacity_kg/1000).toFixed(1)}</td><td class="num">${l.kind==='cargo'?kusd(l.revenue_usd):''}</td></tr>`
+      + (l.jobs.length?`<tr><td></td><td colspan="4" class="muted">${summJobs(l.jobs)}</td></tr>`:'')).join('')}</table>
+    <table style="margin-top:4px"><tr><td>Revenue</td><td class="num">${usd(o.revenue)}</td><td>Hire</td><td class="num">${usd(-o.hire)}</td><td>Fuel</td><td class="num">${usd(-o.fuel)}</td></tr>
+     <tr><td>Fees</td><td class="num">${usd(-o.fees)}</td><td>Commission</td><td class="num">${usd(-o.commission)}</td><td>Insurance</td><td class="num">${usd(-o.insurance)}</td></tr>
+     <tr><td colspan="6" class="muted">Paid now: ${usd(o.cash_cost)} (hire, fuel, fees, insurance). Revenue is paid in 14 company days.</td></tr></table>
+    <div class="row" style="margin-top:6px"><span class="muted">${!open?'Start a session to fly.':!o.affordable?'Not enough cash and credit.':''}</span>
+     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();fly('${o.id}')">Fly this (settle with estimates)</button></div>
+   </div></div>`;
+}
+function summJobs(js){ const c={}; js.forEach(j=>{c[j.cargo_type]=(c[j.cargo_type]||0)+1}); return js.length+' job(s): '+Object.entries(c).map(([k,v])=>`${v}× ${k}`).join(', '); }
+
+let OPTS={};
+function selectOpt(id){
+  document.querySelectorAll('.card.sel').forEach(e=>{e.classList.remove('sel'); e.querySelector('.detail').classList.add('hidden');});
+  if(selected===id){ selected=null; drawSelection(null); return; }
+  selected=id; const el=$('#c-'+id); el.classList.add('sel'); $('#d-'+id).classList.remove('hidden'); drawSelection(OPTS[id]);
+}
+function listOptions(target, opts, empty){
+  opts.forEach(o=>OPTS[o.id]=o);
+  target.innerHTML = opts.length ? opts.map(card).join('') : `<div class="muted">${empty}</div>`;
+}
+
+async function loadBest(){
+  $('#p-best').innerHTML='<div class="muted">Working out the best missions…</div>';
+  const {options}=await api('/api/options');
+  listOptions($('#p-best'), options, B.company.session_open ? 'Nothing can be flown this session.' : 'No open cargo yet: start a session.');
+  $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${B.company.session_open?'Best missions this session, all aircraft (up to 4 each). Click one to see it on the map.':'Preview of today\'s options. Start a session to fly; new cargo will appear.'}</div>`);
+}
+
+function drawFleet(){
+  const rows=[...B.airframes].sort((a,b)=>a.code.localeCompare(b.code)||a.name.localeCompare(b.name));
+  const opts=rows.map(f=>`<option ${f.name===fleetPick?'selected':''} value="${f.name}">${f.name} — ${TYPE_NAME[f.code]} at ${f.location}${f.available?'':' (in check)'}</option>`).join('');
+  $('#p-fleet').innerHTML = `
+   <div class="builder"><select id="acsel" onchange="pickAircraft(this.value)"><option value="">Choose an aircraft…</option>${opts}</select>
+    <input id="d1" placeholder="to ICAO" list="aplist"><input id="d2" placeholder="then (opt.)" list="aplist"><button onclick="custom()">Price</button></div>
+   <datalist id="aplist">${B.airports.map(a=>`<option value="${a.icao}">${a.name}</option>`).join('')}</datalist>
+   <div id="acopts"></div>
+   <table class="list" style="margin-top:8px"><tr><th>Aircraft</th><th>Type</th><th>At</th><th>$/BH</th><th>Hours to check</th></tr>
+   ${rows.map(f=>`<tr class="click" onclick="pickAircraft('${f.name}')"><td>${f.name}</td><td><span class="ac" style="background:${css(TYPE_COL[f.code])}">${TYPE_NAME[f.code]}</span></td><td>${f.location}</td><td>${fmt(f.hire_per_bh)}</td>
+     <td>${f.available?Math.max(0,f.check_every_bh-f.bh_since_check).toFixed(0):'in check until day '+f.available_day}</td></tr>`).join('')}</table>`;
+}
+async function pickAircraft(name){
+  fleetPick=name; drawFleet(); if(!name) return;
+  const f=B.airframes.find(x=>x.name===name); if(AP[f.location]) map.flyTo([AP[f.location].lat,AP[f.location].lon],5,{duration:.4});
+  $('#acopts').innerHTML='<div class="muted">Pricing…</div>';
+  try{ const {options}=await api('/api/options?airframe='+encodeURIComponent(name));
+    listOptions($('#acopts'), options, f.available?'Nothing worth flying from here; try your own legs above.':'In maintenance.'); }
+  catch(e){ $('#acopts').innerHTML=`<div class="neg">${e.message}</div>`; }
+}
+async function custom(){
+  const name=$('#acsel').value; if(!name){ toast('Choose an aircraft first'); return; }
+  try{ const {option}=await api('/api/custom',{airframe:name,dests:[$('#d1').value,$('#d2').value]});
+    listOptions($('#acopts'), [option], ''); selected=null; selectOpt(option.id); }
+  catch(e){ toast(e.message); }
+}
+
+function drawLog(){
+  const h=[...B.history].reverse();
+  $('#p-log').innerHTML = `<table class="list"><tr><th>Day</th><th>Mission</th><th class="num">Profit</th><th class="num">Cash</th><th class="num">Rep.</th></tr>
+   ${h.map(r=>`<tr><td>${r.day}</td><td>${r.mission||'<span class="muted">no flight</span>'}</td><td class="num ${r.profit>=0?'pos':'neg'}">${kusd(r.profit)}</td><td class="num">${kusd(r.cash)}</td><td class="num">${r.reputation}</td></tr>`).join('')
+     || '<tr><td colspan="5" class="muted">No sessions flown yet.</td></tr>'}</table>
+   <h4 style="margin:12px 2px 4px">Ledger (latest)</h4><table class="list">${[...B.ledger].reverse().map(l=>`<tr><td>${l.day}</td><td>${l.kind}</td><td class="muted">${l.note||''}</td><td class="num ${l.amount>=0?'pos':'neg'}">${usd(l.amount)}</td></tr>`).join('')}</table>`;
+}
+
+function showTab(t){
+  document.querySelectorAll('#tabs div').forEach(d=>d.classList.toggle('on',d.dataset.t===t));
+  ['best','fleet','log'].forEach(x=>$('#p-'+x).classList.toggle('hidden',x!==t));
+}
+document.querySelectorAll('#tabs div').forEach(d=>d.onclick=()=>showTab(d.dataset.t));
+
+function render(board){
+  B=board; AP=Object.fromEntries(B.airports.map(a=>[a.icao,a])); OPTS={}; selected=null; selLayer.clearLayers();
+  drawHeader(); drawMap(); drawFleet(); drawLog(); loadBest();
+}
+async function startSession(){ try{ render(await api('/api/session/start',{})); toast('Session open: new cargo and offers are in.'); }catch(e){ toast(e.message); } }
+async function skipSession(){ if(!confirm('Close this session without flying? Reputation drops slightly (−0.5).')) return;
+  try{ render(await api('/api/skip',{})); }catch(e){ toast(e.message); } }
+async function fly(id){
+  const o=OPTS[id]; if(!confirm(`Fly ${o.route} with ${o.airframe}?\nPaid now: ${usd(o.cash_cost)}. Expected profit ${usd(o.profit)}.`)) return;
+  try{ const r=await api('/api/fly',{id}); render(r.board); toast(`Flown and settled: ${usd(r.profit)}. Session closed.`, 5000); }catch(e){ toast(e.message); }
+}
+api('/api/board').then(render).catch(e=>toast(e.message, 10000));
+</script></body></html>

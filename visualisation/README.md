@@ -27,3 +27,54 @@ On the map:
   only as a backhaul toward the aircraft's home base.
 - Circles: airports sized by cargo waiting; a white ring means aircraft are
   based there.
+
+## Dispatch board
+
+`dispatch_board.py` is the game's control room (todo 13.2–13.3). It loads the
+saved company from `data/company/nwc_company.json` (git-ignored; created on
+first run) and serves a map at http://127.0.0.1:8766.
+
+```powershell
+.venv\Scripts\python -I visualisation\dispatch_board.py --open
+```
+
+- `--new --seed 7` — start a new company (the old save is kept as `.bak`)
+- `--save path` — use another save file
+- In the Claude desktop app: preview config `dispatch-board`
+
+How to play a session:
+1. **Start session**: a company day passes. Customers pay what is due,
+   the daily overhead ($5,000) is charged, new cargo and charter offers appear.
+2. **Best options** ranks missions for every available aircraft: cargo legs,
+   position + cargo, charters, and pure positioning (scored with what the
+   aircraft could earn from there next session). Click one to see it on the
+   map and its costs; **Fly this** settles it with estimated block hours and
+   fuel.
+3. **Aircraft** lets you pick one aircraft and price your own legs; cargo is
+   loaded automatically on legs scheduled for its type, other legs fly
+   empty.
+4. **Skip session** closes the day without flying (−0.5 reputation).
+
+On the map: coloured dots are parked aircraft (number of each type), grey
+circles are airports sized by today's open cargo value, purple dashed lines
+are charter offers, and the selected mission is drawn bold (dashed white =
+positioning).
+
+## Economy stress test
+
+`economy_sim.py` plays the economy with simulated players across market
+scenarios and writes `output/economy_sim.html`; see `docs/economy_design.md`.
+
+## Start-position study
+
+`placement_study.py` simulates company days of cargo and charter offers and
+finds where each aircraft should start: with one aircraft flown per session,
+an aircraft is worth what it adds to the best mission available that day, so
+aircraft are spread over the airports where each type earns most. It also
+prices one extra aircraft of each type.
+
+```powershell
+.venv\Scripts\python -I visualisation\placement_study.py --days 40 --seeds 6
+```
+
+Output: `output/placement_study.json` (git-ignored).

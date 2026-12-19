@@ -47,9 +47,19 @@ the market had parked. So each aircraft **stays where NWC last left it**.
 
 **You.** You are the owner and the captain. You fly every NWC mission
 yourself with a partner first officer, which earns a small captain discount
-on the hire. The company is you, a sales agent paid on commission, and a
-handful of outsourced services (accounting, insurance and handling
-contracts). That is the daily overhead.
+on the hire. The company is you, a sales agent paid on commission, a small
+operations-control desk (dispatch and flight following), the operator's
+licence and compliance, and outsourced accounting, insurance and handling
+contracts. That is the daily overhead of $5,000, about $1.8M a year.
+
+**Where the aircraft start.** Each pool aircraft starts at the airport in
+`fleet.json` (`station_icao`), chosen by `visualisation/placement_study.py`
+so the fleet is spread over the places where each type earns most:
+MD-11s at the long-haul hubs (Hong Kong, Sydney, Brisbane, New York, Dallas,
+Dubai, Bogotá, Leipzig, San Francisco, Auckland), 777Fs at Shanghai,
+Singapore, Tokyo, Los Angeles, Johannesburg, Leipzig and East Midlands,
+737s near the La Paz charters (Bogotá, Quito) and in New Zealand, Turkey,
+Poland and Spain, and the RJ100 at Athens for the Greek mail.
 
 **Customers.**
 - **Forwarders** book consolidated loads per kilo. These are the cargo
@@ -76,7 +86,7 @@ aircraft is expensive.
 At the start of the session:
 1. Customers' payments that have fallen due arrive. The sales commission
    (5% of revenue) is paid out of them.
-2. Daily overhead is charged ($2,000).
+2. Daily overhead is charged ($5,000).
 3. If cash is negative, a day's overdraft interest is charged (12% a year).
 4. The market rate index and the fuel price index each take one random
    step.
@@ -115,7 +125,7 @@ Then you fly:
 | Fuel | Burn × block hours × departure fuel price × fuel index | 27% |
 | Landing, handling, air-traffic charges | Existing airport fee model | 20% |
 | Sales commission | 5% of revenue, when the customer pays | 4.4% |
-| Daily overhead | $2,000 per company day | 4.6% |
+| Daily overhead | $5,000 per company day | ~9% |
 | Cargo insurance | 0.3% of revenue | 0.3% |
 | Overdraft interest | 12% a year on negative cash | ~0% |
 | **Net** | | **≈ +8%** |
@@ -272,47 +282,51 @@ optimising every choice. Its profile is in `data/economy.json`
 5. **Good enough, not perfect.** It picks at random among the top three
    options that score at least 85% of the best.
 
-It earns about 6–9% in a normal market (medians move 2–3 points between
-runs as random cargo changes), a few points below the planner and the smart
-player. About 1 year in 10 it loses money or breaks even even in a normal
-market. It flies about 12–14 of 16–17 charters offered.
+It earns about 8% in a normal market (medians move 2–3 points between runs
+as random cargo changes), a little below the smart player. About 1 year in
+10 it loses money even in a normal market. It flies about 15 of 18
+charters offered.
 
 **Results, one year, $1.0M start** (median of 20 runs; net = change in
-equity):
+equity; start positions from the placement study, overhead $5,000/day):
 
 | Market | Player | Bankrupt | Net (median) | Margin |
 |---|---|---|---|---|
-| normal | smart | 0/20 | +$1.15M | +11.9% |
-| normal | casual | 0/20 | +$0.42M | +6.2% |
-| normal | planner | 0/20 | +$0.66M | +10.4% |
-| normal | favourite | 0/20 | +$0.09M | +1.7% |
-| normal | smart_1 | 1/20 | −$0.40M | −8.5% |
-| normal | widebody | 20/20 | −$1.48M | −97% |
-| normal | careless | 20/20 | −$1.43M | −81% |
-| slump | smart | 0/20 | ±$0.00M | 0.0% |
-| slump | casual | 0/20 | −$0.28M | −5.7% |
-| slump | favourite | 0/20 | −$0.54M | −13.6% |
-| slump | smart_1 | 6/20 | −$1.24M | −41% |
-| boom | smart | 0/20 | +$2.65M | +20.7% |
-| boom | casual | 0/20 | +$1.41M | +16.1% |
-| boom | favourite | 0/20 | +$0.80M | +12.0% |
+| normal | smart | 0/20 | +$1.07M | +10.6% |
+| normal | casual | 0/20 | +$0.69M | +8.0% |
+| normal | planner | 0/20 | +$0.57M | +7.1% |
+| normal | favourite | 0/20 | +$0.01M | +0.2% |
+| normal | smart_1 | 0/20 | +$0.01M | +0.1% |
+| normal | widebody | 20/20 | −$1.34M | −70% |
+| normal | careless | 20/20 | −$1.38M | −91% |
+| slump | smart | 0/20 | −$0.30M | −4.7% |
+| slump | casual | 0/20 | −$0.49M | −9.3% |
+| slump | favourite | 1/20 | −$0.42M | −9.6% |
+| slump | smart_1 | 8/20 | −$0.94M | −20% |
+| boom | smart | 0/20 | +$2.85M | +19.1% |
+| boom | casual | 0/20 | +$1.73M | +16.8% |
+| boom | favourite | 0/20 | +$1.09M | +14.0% |
 
-A two-year slump (tested during tuning, with the earlier casual player) bankrupted 1 in 16 casual players,
-3 in 16 favourite players and every smart_1 player.
+**Start positions matter.** With the original bases (many aircraft parked
+where no route allowed their type) and $2,000 overhead, the casual player
+made about +$0.26M a year; moving the aircraft to the study's positions
+raised that to about +$1.1M, so the overhead was raised to $5,000 to keep
+the pressure.
 
 **What this shows:**
-- **Decisions matter more than skill at any single flight.** The same
-  one-leg-per-session player goes from −9% to +10% just by spending some
-  sessions positioning aircraft to where the cargo is (smart_1 vs planner).
+- **Decisions matter more than skill at any single flight.** A player who
+  flies one leg from wherever the aircraft happen to be only breaks even in
+  a normal year and is the first to go bankrupt in a slump (8 in 20).
+  Planning positioning and choosing well earns 7–11%.
 - **Big aircraft punish greed.** Flying only the 777F fills it about 24%
   and goes bankrupt every time. Widebodies pay only when the cargo is there.
 - **Sticking to one type costs money.** The 737-only player barely breaks
   even. Short-haul per-kg cargo is weak, as in reality (trucks win under
   about 800 nm).
-- **The market cycle matters.** Good play earns about 10% in a normal
-  year, about 20% in a boom, and roughly breaks even or loses a little in a
-  slump. Thin cash plus a long slump can end the company.
-- **Charters are a welcome but small bonus.** About 19 a year are offered
+- **The market cycle matters.** Good play earns about 8–11% in a normal
+  year and 17–19% in a boom, but loses 5–10% in a slump. Thin cash plus a
+  long slump can end the company.
+- **Charters are a welcome but small bonus.** About 18 a year are offered
   and nearly all are flown. A La Paz charter typically earns $11–21k, a
   Greek mail run about $0–2.5k.
 - **Cash runs tight even when profitable.** The best players dip into the
@@ -332,16 +346,17 @@ All in `data/economy.json`. Re-run the stress test after changing any.
 
 ## 6. What remains to design or build
 
-1. **The player loop.** A local "dispatch board" (built from the
-   `visualisation/local_map.py` map): start a session, see where each
-   aircraft is and what it could earn, pick an aircraft, legs and jobs,
-   then fly.
+1. **The player loop (built).** `visualisation/dispatch_board.py` is a
+   local dispatch board: start a session, see where each aircraft is and
+   what it could earn, pick a ranked mission or your own legs, then fly.
+   Flights settle with estimated block hours and fuel for now.
 2. **Settling flights.** Until Newsky is connected, enter the flight by
    hand (aircraft, legs, block times). Later, read Newsky flight reports.
    Actual block time and fuel replace the estimates.
-3. **Persistence:** save the company state (cash, money owed, reputation,
-   aircraft positions and hours, open jobs and charters, ledger) to a JSON
-   file, and later to Neo4j.
+3. **Persistence (built):** `src/economy/state.py` saves the whole company
+   (cash, money owed, reputation, aircraft positions and hours, open jobs
+   and charters, ledger, random streams) to `data/company/nwc_company.json`
+   after every change. Neo4j can come later.
 4. **Reputation from flying quality:** a SimConnect flight listener for
    MSFS 2024, an improved ACARS (Task 14), records each flight and scores
    it with Newsky's rules plus NWC's own checks (section 3.5). Its flight

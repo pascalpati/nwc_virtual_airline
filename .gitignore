@@ -66,3 +66,6 @@ visualisation/output/
 
 # Flight logs from the SimConnect listener (Task 14)
 data/flights/
+
+# Company save game (dispatch board, todo 13.2)
+data/company/

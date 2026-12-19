@@ -4,8 +4,28 @@
     {
       "name": "local-map",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-I", "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "visualisation/output"],
+      "runtimeArgs": [
+        "-I",
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "visualisation/output"
+      ],
       "port": 8765
+    },
+    {
+      "name": "dispatch-board",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-I",
+        "visualisation/dispatch_board.py",
+        "--port",
+        "8766"
+      ],
+      "port": 8766
     }
   ]
 }

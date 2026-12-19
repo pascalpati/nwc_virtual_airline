@@ -107,7 +107,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "EGNX",
+      "station_icao": "LGAV",
       "fleet_id": "R01"
     },
     {
@@ -189,7 +189,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "RJTT",
+      "station_icao": "NZQN",
       "fleet_id": "T11"
     },
     {
@@ -217,7 +217,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "LIRF",
+      "station_icao": "LTAC",
       "fleet_id": "T12"
     },
     {
@@ -245,7 +245,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "ENGM",
+      "station_icao": "SKBO",
       "fleet_id": "T13"
     },
     {
@@ -273,7 +273,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "KLAS",
+      "station_icao": "NZAA",
       "fleet_id": "T14"
     },
     {
@@ -301,7 +301,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "KBOS",
+      "station_icao": "SEQM",
       "fleet_id": "T15"
     },
     {
@@ -329,7 +329,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "EDDP",
+      "station_icao": "EPWA",
       "fleet_id": "T21"
     },
     {
@@ -357,7 +357,7 @@
       "completed_flights": 2,
       "flight_hours": 1,
       "last_flight": null,
-      "station_icao": "EGNX",
+      "station_icao": "LECO",
       "fleet_id": "T22"
     },
     {
@@ -385,7 +385,7 @@
       "completed_flights": 6,
       "flight_hours": 4,
       "last_flight": "2025-05-24",
-      "station_icao": "LPPT",
+      "station_icao": "EGNX",
       "fleet_id": "B01"
     },
     {
@@ -413,7 +413,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "LTFJ",
+      "station_icao": "WSSS",
       "fleet_id": "B02"
     },
     {
@@ -441,7 +441,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "LGAV",
+      "station_icao": "FAOR",
       "fleet_id": "B03"
     },
     {
@@ -469,7 +469,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "ESSA",
+      "station_icao": "EDDP",
       "fleet_id": "B04"
     },
     {
@@ -497,7 +497,7 @@
       "completed_flights": 5,
       "flight_hours": 3,
       "last_flight": null,
-      "station_icao": "KDFW",
+      "station_icao": "RJTT",
       "fleet_id": "B05"
     },
     {
@@ -525,7 +525,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "KLAS",
+      "station_icao": "KLAX",
       "fleet_id": "B06"
     },
     {
@@ -553,7 +553,7 @@
       "completed_flights": 3,
       "flight_hours": 2,
       "last_flight": null,
-      "station_icao": "EGPH",
+      "station_icao": "KJFK",
       "fleet_id": "M11",
       "engine_variant": "GE"
     },
@@ -611,7 +611,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "LFLL",
+      "station_icao": "SKBO",
       "fleet_id": "M13",
       "engine_variant": "GE"
     },
@@ -640,7 +640,7 @@
       "completed_flights": 1,
       "flight_hours": 1,
       "last_flight": "2026-04-09",
-      "station_icao": "EDDK",
+      "station_icao": "OMDB",
       "fleet_id": "M21",
       "engine_variant": "PW"
     },
@@ -669,7 +669,7 @@
       "completed_flights": 0,
       "flight_hours": 0,
       "last_flight": null,
-      "station_icao": "EKCH",
+      "station_icao": "VHHH",
       "fleet_id": "M22",
       "engine_variant": "PW"
     },
@@ -698,7 +698,7 @@
       "completed_flights": 1,
       "flight_hours": 1,
       "last_flight": "2026-01-18",
-      "station_icao": "EDDP",
+      "station_icao": "YSSY",
       "fleet_id": "M23",
       "engine_variant": "PW"
     },
@@ -727,7 +727,7 @@
       "completed_flights": 3,
       "flight_hours": 4,
       "last_flight": null,
-      "station_icao": "ZSPD",
+      "station_icao": "YBBN",
       "fleet_id": "M24",
       "engine_variant": "PW"
     },
@@ -785,7 +785,7 @@
       "completed_flights": 1,
       "flight_hours": 1,
       "last_flight": "2026-01-31",
-      "station_icao": "CYYZ",
+      "station_icao": "KDFW",
       "fleet_id": "M27",
       "engine_variant": "PW"
     },
@@ -814,7 +814,7 @@
       "completed_flights": 1,
       "flight_hours": 1,
       "last_flight": null,
-      "station_icao": "VHHH",
+      "station_icao": "ZSPD",
       "fleet_id": "B07"
     },
     {
@@ -846,5 +846,6 @@
       "fleet_id": "M25",
       "engine_variant": "PW"
     }
-  ]
+  ],
+  "station_note": "station_icao = start position in the single-aircraft economy, chosen by visualisation/placement_study.py on 2026-12-19 (todo 12.7)"
 }
