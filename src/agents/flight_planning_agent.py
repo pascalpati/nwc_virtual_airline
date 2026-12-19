@@ -21,7 +21,7 @@ from typing import Optional
 
 from src.knowledge_graph.graph_client import GraphClient
 from src.knowledge_graph.schema import DecisionLogNode, Labels
-from src.llm import LLMClient, LLMModel
+from src.llm import LLMModel, create_llm_client
 from src.mcp.client import MCPToolClient
 from src.tools.payload_range import route_capability
 from src.tools.contracts import contract_by_id, contract_flight_revenue
@@ -250,7 +250,7 @@ class FlightPlanningAgent:
         model:   LLMModel = MODEL,
     ) -> None:
         self.mcp           = MCPToolClient(mcp_url)
-        self.llm           = LLMClient()
+        self.llm           = create_llm_client()   # LLM_PROVIDER picks Bedrock or Claude
         self.model         = model
         self.system_prompt = _load_system_prompt()
         log.info("%s initialised  model=%s  mcp=%s", AGENT_NAME, model.value, mcp_url)

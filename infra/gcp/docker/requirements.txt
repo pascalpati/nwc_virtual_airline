@@ -1,0 +1,12 @@
+# Runtime packages for the NWC cloud image (dispatch board + scheduled jobs).
+# Pinned to the versions tested in the project's .venv.
+flask==3.1.3
+python-dotenv==1.2.2
+requests==2.33.1
+neo4j==6.1.0
+fastmcp==3.2.4
+mcp==1.27.0
+uvicorn==0.44.0
+anthropic==2.23.0
+# src/llm/llm_client.py (Bedrock) is imported by src.llm even on GCP
+boto3==1.42.91

@@ -1,0 +1,21 @@
+# Uploaded by `gcloud builds submit` (infra/gcp). Whitelist: only what the
+# image needs. Keeps .env, *.pem keys, saves and the .venv off Google Cloud.
+/*
+!/src/
+!/visualisation/
+!/data/
+!/infra/
+/infra/gcp/terraform/
+/data/company/
+/data/flights/
+/data/*.bak
+/data/*.png
+/visualisation/output/
+**/__pycache__/
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/certs/
+**/*.tfstate*
+**/*.tfvars

@@ -14,6 +14,7 @@ listener (Task 14) provide the actuals.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import webbrowser
@@ -125,7 +126,8 @@ def api_skip():
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8766)))
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside a container")
     ap.add_argument("--save", type=Path, default=SAVE_FILE, help="company save file")
     ap.add_argument("--new", action="store_true", help="start a new company (the old save is kept as .bak)")
     ap.add_argument("--seed", type=int, default=0, help="random seed for a new company")
@@ -144,7 +146,7 @@ def main() -> None:
     print(f"Dispatch board: {url}")
     if args.open:
         webbrowser.open(url)
-    app.run(host="127.0.0.1", port=args.port, debug=False, threaded=True)
+    app.run(host=args.host, port=args.port, debug=False, threaded=True)
 
 
 if __name__ == "__main__":

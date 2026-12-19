@@ -69,3 +69,10 @@ data/flights/
 
 # Company save game (dispatch board, todo 13.2)
 data/company/
+
+# Terraform (infra/gcp): state and real values stay local
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

@@ -509,6 +509,29 @@ TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [ ] PENDING
             acceleration; later read Newsky's flight rating via its API as
             a cross-check (5.2).
 
+TASK 15 — GOOGLE CLOUD DEPLOYMENT (infra/gcp, started 2026-12-19)   [/] IN PROGRESS
+--------------------------------------------------------------------------------
+  AWS free credits are not available, so NWC moves to the GCP free tier
+  through Terraform. The AWS files stay unchanged; configuration picks the
+  cloud (LLM_PROVIDER, APP_ENV). How to deploy: infra/gcp/README.md.
+  15.1 [x] Provider switch: src/llm/factory.py (bedrock | anthropic),
+            src/llm/anthropic_client.py (Claude Haiku 5.5 by default);
+            the two agents use create_llm_client().
+  15.2 [x] One image for everything (infra/gcp/docker), NWC_ROLE picks the
+            board or a job; agent jobs run the MCP server in-process.
+  15.3 [x] Terraform: registry with cleanup, save bucket mounted into the
+            board, 4 secrets, private board, 4 jobs, 3 schedules (off by
+            default), budget alert.
+  15.4 [/] Terraform 1.17.3 installed; validate, fmt and 4 offline tests
+            (mocked provider) pass. Still to do: first apply, build and
+            push v1, open the board through the proxy.
+  15.5 [ ] Restore Neo4j (AuraDB paused or deleted?), fill the secrets,
+            run the jobs by hand, then enable the schedules.
+  15.6 [ ] Gemini adapter (LLM_PROVIDER=gemini), e.g. gemini-3.5-flash-lite;
+            confirm tool calling with the chosen model.
+  15.7 [ ] Later: a way to open the board from the phone without the proxy
+            (Identity-Aware Proxy or a sign-in), if needed.
+
 ================================================================================
   PROGRESS SUMMARY
   Total Tasks: 62  |  Complete: 0  |  In Progress: 0  |  Pending: 62

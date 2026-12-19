@@ -1,0 +1,21 @@
+# Docker build context for infra/gcp/docker/Dockerfile. Whitelist: only what
+# the image needs. Keeps .env, *.pem keys, saves and the .venv out.
+/*
+!/src/
+!/visualisation/
+!/data/
+!/infra/
+/infra/gcp/terraform/
+/data/company/
+/data/flights/
+/data/*.bak
+/data/*.png
+/visualisation/output/
+**/__pycache__/
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/certs/
+**/*.tfstate*
+**/*.tfvars

@@ -1,0 +1,11 @@
+# Builds the NWC image in Cloud Build (free: 2,500 build-minutes a month), so
+# Docker is not needed locally. Run from the repository root:
+#   gcloud builds submit --config infra/gcp/cloudbuild.yaml --substitutions _IMAGE=<repo>/nwc:<tag> .
+# .gcloudignore decides what is uploaded (no .env, keys or saves).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/gcp/docker/Dockerfile", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+options:
+  logging: CLOUD_LOGGING_ONLY
