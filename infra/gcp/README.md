@@ -48,9 +48,18 @@ gcloud config set project YOUR_PROJECT_ID
 
 ### 2. Base resources
 
+Create `infra/gcp/terraform/terraform.tfvars` (git-ignored). Only
+`project_id` is required; every other setting is described, with its
+default, in `variables.tf`:
+
+```
+project_id      = "your-project-id"
+billing_account = "XXXXXX-XXXXXX-XXXXXX" # optional: enables the budget alert
+budget_amount   = 2                      # in the billing account's currency
+image_tag       = ""                     # set in step 4
+```
+
 ```powershell
-Copy-Item infra/gcp/terraform/terraform.tfvars.example infra/gcp/terraform/terraform.tfvars
-# edit terraform.tfvars: project_id, billing_account
 terraform -chdir=infra/gcp/terraform init
 terraform -chdir=infra/gcp/terraform apply
 ```
