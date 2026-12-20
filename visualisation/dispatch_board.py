@@ -8,8 +8,8 @@ estimated block hours and fuel until manual entry (13.4) or the flight
 listener (Task 14) provide the actuals.
 
     python visualisation/dispatch_board.py              # http://127.0.0.1:8766
-    python visualisation/dispatch_board.py --new --seed 7   # start a new company
-                                                            # (old save kept as .bak)
+    python visualisation/dispatch_board.py --new --seed 7   # start a new company: asks
+                                                            # before replacing a save
 """
 from __future__ import annotations
 
@@ -195,12 +195,38 @@ def api_skip():
         return jsonify(board(co().e, co().session_open))
 
 
+def confirm_replace(save: Path, world, yes: bool) -> bool:
+    """Warn that --new will replace the company in `save`; True only if confirmed."""
+    from src.economy.state import replaced_backup
+    try:
+        old = Company.load(save, world=world).e
+        what = (f"company day {old.day}, cash ${old.cash:,.0f}, equity ${old.equity:,.0f}, "
+                f"{len(old.history)} session(s) played")
+    except Exception as ex:                     # unreadable save: still ask
+        what = f"could not be read ({ex.__class__.__name__})"
+    rb = replaced_backup(save)
+    print(f"\nWARNING: {save} already holds a company ({what}).")
+    print(f"A new company will replace it. The old one is kept as {rb.name}"
+          + (f", overwriting the company kept there now." if rb.exists() else "."))
+    if yes:
+        return True
+    if not sys.stdin or not sys.stdin.isatty():
+        print("No terminal to confirm in: run it in a terminal, or add --yes to replace it.")
+        return False
+    try:
+        return input("Type yes to replace it: ").strip().lower() == "yes"
+    except EOFError:
+        return False
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8766)))
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside a container")
     ap.add_argument("--save", type=Path, default=SAVE_FILE, help="company save file")
-    ap.add_argument("--new", action="store_true", help="start a new company (the old save is kept as .bak)")
+    ap.add_argument("--new", action="store_true",
+                    help="start a new company; asks before replacing an existing save (kept as .replaced.bak)")
+    ap.add_argument("--yes", action="store_true", help="with --new: replace an existing save without asking")
     ap.add_argument("--seed", type=int, default=0, help="random seed for a new company")
     ap.add_argument("--difficulty", default="normal", choices=["easy", "normal", "hard"],
                     help="new company only: market share 20 %% (easy), 15 %% (normal) or 12 %% (hard)")
@@ -211,6 +237,9 @@ def main() -> None:
     STATE["name"] = args.name
 
     world = World()
+    if args.new and args.save.exists() and not confirm_replace(args.save, world, args.yes):
+        print("Cancelled: nothing changed.")
+        sys.exit(1)
     if args.new or not args.save.exists():
         STATE["co"] = Company.new(seed=args.seed, start=date.fromisoformat(args.start), path=args.save,
                                   world=world, difficulty=args.difficulty)

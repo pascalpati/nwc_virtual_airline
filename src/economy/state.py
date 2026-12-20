@@ -95,6 +95,16 @@ def from_dict(data: dict, params: dict, world: World) -> tuple[Economy, bool]:
     return e, data["session_open"]
 
 
+def previous_backup(path: Path) -> Path:
+    """The save before the last action (rolling, rewritten on every save)."""
+    return path.with_suffix(".bak")
+
+
+def replaced_backup(path: Path) -> Path:
+    """The company a new company replaced (one slot: the next replacement overwrites it)."""
+    return path.with_suffix(".replaced.bak")
+
+
 class Company:
     """The saved company plus the session flow the dispatch board drives.
 
@@ -120,6 +130,9 @@ class Company:
             raise ValueError(f"difficulty must be one of {', '.join(levels)}")
         co = cls(Economy(params, world or World(), seed=seed, start=start,
                          share_base=levels[difficulty]), False, path)
+        if path.exists():                       # replacing a company: keep it, once
+            os.replace(path, replaced_backup(path))
+            previous_backup(path).unlink(missing_ok=True)   # belonged to the old company
         co.save()
         return co
 
@@ -137,12 +150,13 @@ class Company:
         return cls.load(path, world=world) if path.exists() else cls.new(seed=seed, path=path, world=world)
 
     def save(self) -> None:
-        """Write atomically and keep the previous save as .bak."""
+        """Write atomically and keep the previous save as .bak (so a company has
+        at most two backups: .bak, and .replaced.bak from Company.new)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(to_dict(self.e, self.session_open), indent=1), encoding="utf-8")
         if self.path.exists():
-            os.replace(self.path, self.path.with_suffix(".bak"))
+            os.replace(self.path, previous_backup(self.path))
         os.replace(tmp, self.path)
 
     # -- session flow ------------------------------------------------------------

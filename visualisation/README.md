@@ -38,7 +38,12 @@ first run) and serves a map at http://127.0.0.1:8766.
 .venv\Scripts\python -I visualisation\dispatch_board.py --open
 ```
 
-- `--new --seed 7` — start a new company (the old save is kept as `.bak`)
+- `--new --seed 7` — start a new company. If the save file already holds a
+  company, the board shows its day, cash and equity and asks you to type
+  `yes` before replacing it (`--yes` skips the question)
+- Backups: each save keeps at most two, next to it: `.bak` is the save
+  before the last action; `.replaced.bak` is the company the last `--new`
+  replaced (one slot, so a second replacement overwrites it)
 - `--difficulty easy|normal|hard` (with `--new`) — NWC's share of the cargo
   market: 20 %, 15 % (default) or 12 %; the company keeps it in its save
 - `--save path` — use another save file
