@@ -59,7 +59,13 @@ def _error(msg: str, code: int = 400):
 
 @app.get("/")
 def page():
-    return send_file(PAGE)
+    name = STATE.get("name", "NWC")
+    if name == "NWC":
+        return send_file(PAGE)
+    import html
+    text = PAGE.read_text(encoding="utf-8").replace(
+        "NWC — dispatch board", f"{html.escape(name)} — dispatch board")
+    return text, 200, {"Content-Type": "text/html; charset=utf-8"}
 
 
 @app.get("/api/board")
@@ -200,7 +206,9 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0, help="random seed for a new company")
     ap.add_argument("--start", default="2027-01-04", help="first company date for a new company")
     ap.add_argument("--open", action="store_true", help="open the board in the default browser")
+    ap.add_argument("--name", default="NWC", help='name in the page title, e.g. NWC_Test for a test company')
     args = ap.parse_args()
+    STATE["name"] = args.name
 
     world = World()
     if args.new or not args.save.exists():

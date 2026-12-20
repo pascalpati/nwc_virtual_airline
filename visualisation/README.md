@@ -40,6 +40,8 @@ first run) and serves a map at http://127.0.0.1:8766.
 
 - `--new --seed 7` — start a new company (the old save is kept as `.bak`)
 - `--save path` — use another save file
+- `--name NWC_Test` — show another name in the title ("NWC_Test — dispatch board"),
+  so a test board on a copied save is easy to tell apart
 - In the Claude desktop app: preview config `dispatch-board`
 
 How to play a session:
