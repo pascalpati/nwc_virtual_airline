@@ -40,7 +40,11 @@ def _fill(e: Economy, code: str, o: str, d: str) -> Leg:
     return cache[key]
 
 
-def _cargo_options(e: Economy, af, max_legs: int, allow_ferry: bool) -> list[Mission]:
+def _cargo_options(e: Economy, af, max_legs: int, allow_ferry: bool,
+                   ferry_cargo_legs: int = 1) -> list[Mission]:
+    """Cargo missions for one aircraft: up to max_legs cargo legs from where it
+    is, and with allow_ferry an empty positioning leg to any airport followed
+    by up to ferry_cargo_legs cargo legs (the board uses 2)."""
     w, opts = e.w, []
     here = af.location
     for d in w.routes_from.get(here, []):
@@ -66,6 +70,13 @@ def _cargo_options(e: Economy, af, max_legs: int, allow_ferry: bool) -> list[Mis
                     l = _fill(e, af.code, x, d)
                     if l.payload_kg > 0:
                         opts.append(Mission(af, [Leg(here, x), l]))
+                        if ferry_cargo_legs >= 2:
+                            taken = {j["job_id"] for j in l.jobs}
+                            for d2 in w.routes_from.get(d, []):
+                                if w.allowed(af.code, d, d2):
+                                    l2 = e.fill_leg(af.code, d, d2, taken)
+                                    if l2.payload_kg > 0:
+                                        opts.append(Mission(af, [Leg(here, x), l, l2]))
     return opts
 
 

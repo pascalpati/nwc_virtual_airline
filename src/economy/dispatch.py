@@ -120,7 +120,9 @@ def session_options(e: Economy, airframe: Optional[str] = None, max_legs: int = 
     for af in e.available():
         if airframe and af.name != airframe:
             continue
-        cands: list[tuple[Mission, float]] = [(m, 0.0) for m in _cargo_options(e, af, max_legs, True)]
+        # position + cargo only when the whole trip pays; direct cargo is always
+        # listed (with its "flown empty" comparison) so the player can choose
+        cands: list[tuple[Mission, float]] = [(m, 0.0) for m in _cargo_options(e, af, max_legs, True, 2)]
         cands += [(m, 0.0) for m in _charter_options(e, af, max_legs)]
         for x in e.w.routes_from:
             if x != af.location:
@@ -130,8 +132,9 @@ def session_options(e: Economy, airframe: Optional[str] = None, max_legs: int = 
         mine = []
         for m, outlook in cands:
             res = e.evaluate(m)
-            if res is not None:
-                mine.append((m, mission_dict(e, m, res, outlook)))
+            if res is None or (not m.charter and res.profit <= 0 and m.legs[0].payload_kg <= 0 < res.payload_kg):
+                continue
+            mine.append((m, mission_dict(e, m, res, outlook)))
         mine.sort(key=lambda t: t[1]["score"], reverse=True)
         out += _diverse(mine, per_airframe)
     out.sort(key=lambda t: t[1]["score"], reverse=True)
