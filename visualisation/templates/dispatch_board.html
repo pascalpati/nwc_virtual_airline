@@ -185,7 +185,7 @@ function drawSpark(){
 function card(o){
   const open=B.company.session_open, can=open&&o.affordable&&!B.company.bankrupt;
   const extra = o.kind==='position' ? `<span class="muted">outlook from ${o.legs[o.legs.length-1].d}: +${kusd(o.outlook)} next session</span>`
-      : `<span class="muted">load ${o.load_pct}% · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}</span>`;
+      : `<span class="muted">load ${o.load_pct}% · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}${o.ferry_profit==null?'':` · empty ${kusd(o.ferry_profit)}`}</span>`;
   return `<div class="card" id="c-${o.id}" onclick="selectOpt('${o.id}')">
    <div class="top"><div><span class="route">${o.route}</span><span class="tag k-${o.kind}">${o.kind}</span></div><div class="profit ${o.profit>=0?'pos':'neg'}">${usd(o.profit)}</div></div>
    <div class="top"><span class="muted">${o.airframe} · ${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} BH</span>${extra}</div>
@@ -196,6 +196,7 @@ function card(o){
     <table style="margin-top:4px"><tr><td>Revenue</td><td class="num">${usd(o.revenue)}</td><td>Hire</td><td class="num">${usd(-o.hire)}</td><td>Fuel</td><td class="num">${usd(-o.fuel)}</td></tr>
      <tr><td>Fees</td><td class="num">${usd(-o.fees)}</td><td>Commission</td><td class="num">${usd(-o.commission)}</td><td>Insurance</td><td class="num">${usd(-o.insurance)}</td></tr>
      <tr><td colspan="6" class="muted">Paid now: ${usd(o.cash_cost)} (hire, fuel, fees, insurance). Revenue is paid in 14 company days.</td></tr></table>
+    ${o.ferry_profit==null?'':`<div style="margin-top:4px">Same legs flown empty (ferry only): <span class="neg">${usd(o.ferry_profit)}</span>. Carrying the cargo is <span class="${o.cargo_gain>=0?'pos':'neg'}">${usd(o.cargo_gain)}</span> ${o.cargo_gain>=0?'better':'worse'} than ferrying.</div>`}
     <div class="row" style="margin-top:6px"><span class="muted">${!open?'Start a session to fly.':!o.affordable?'Not enough cash and credit.':''}</span>
      <span><button onclick="event.stopPropagation();simbrief('${o.id}')">Plan in SimBrief</button>
      <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();fly('${o.id}')">Fly this (settle with estimates)</button></span></div>
@@ -219,7 +220,7 @@ async function loadBest(){
   $('#p-best').innerHTML='<div class="muted">Working out the best missions…</div>';
   const {options}=await api('/api/options');
   listOptions($('#p-best'), options, B.company.session_open ? 'Nothing can be flown this session.' : 'No open cargo yet: start a session.');
-  $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${B.company.session_open?'Best missions this session, all aircraft (up to 4 each). Click one to see it on the map.':'Preview of today\'s options. Start a session to fly; new cargo will appear.'}</div>`);
+  $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${B.company.session_open?`All aircraft, up to 4 missions each, best first: ${options.length} in total, scroll for more. "Empty" is what the same legs cost flown without cargo. Click one to see it on the map.`:'Preview of today\'s options. Start a session to fly; new cargo will appear.'}</div>`);
 }
 
 function drawFleet(){

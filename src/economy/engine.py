@@ -154,9 +154,32 @@ class World:
 
 # ── Company state and day loop ────────────────────────────────────────────────
 
+def _best_load(jobs: list[dict], cap: float) -> list[dict]:
+    """The jobs that pay most together without exceeding cap kg (jobs are not split)."""
+    jobs = [j for j in jobs if j["weight_kg"] <= cap]
+    if len(jobs) <= 12:
+        best, best_rev = [], 0.0
+        for mask in range(1, 1 << len(jobs)):
+            w = rev = 0.0
+            for i, j in enumerate(jobs):
+                if mask >> i & 1:
+                    w += j["weight_kg"]
+                    rev += j["revenue_usd"]
+            if w <= cap and rev > best_rev:
+                best, best_rev = [j for i, j in enumerate(jobs) if mask >> i & 1], rev
+        return best
+    out, w = [], 0.0
+    for j in sorted(jobs, key=lambda j: j["revenue_usd"] / max(j["weight_kg"], 1), reverse=True):
+        if w + j["weight_kg"] <= cap:
+            out.append(j)
+            w += j["weight_kg"]
+    return out
+
+
 class Economy:
     def __init__(self, params: dict, world: World, seed: int = 0,
-                 start: date = date(2027, 1, 4)):
+                 start: date = date(2027, 1, 4), warm_up: bool = True,
+                 share_base: Optional[float] = None):
         self.p, self.w = params, world
         self.seed = seed
         random.seed(seed)                       # job generators use the module RNG
@@ -168,6 +191,8 @@ class Economy:
         self.receivables: list[tuple[int, float, float]] = []   # (due day, gross, commission)
         self.reputation = float(params["reputation"]["start"])
         self.market = float(params["market"]["index_start"])
+        # NWC's share of the network's cargo at reputation 50: the start-up difficulty
+        self.share_base = float(params["market"]["share_base"] if share_base is None else share_base)
         self.fuel_index = 1.0
         self.jobs: dict[tuple[str, str], list[dict]] = {}
         self.charters: list[dict] = []
@@ -180,6 +205,19 @@ class Economy:
                                         "payload_kg", "capacity_kg")}
         self.counts = {"sessions": 0, "legs": 0, "ferry_legs": 0, "charters_flown": 0,
                        "charters_offered": 0, "charters_missed": 0, "jobs": 0}
+        if warm_up:
+            self.warm_up_market()
+
+    def warm_up_market(self) -> None:
+        """Fill the cargo market before day 1, so a new company starts with a
+        normal day's cargo rather than a single day's worth (the market takes
+        about three days to fill). Cargo only: no money, reputation or charters."""
+        n = int(self.p["market"].get("warmup_days", 0))
+        for d in range(1 - n, 1):                # e.g. days -1 and 0
+            self.day = d
+            self._expire()
+            self._generate_jobs()
+        self.day = 0
 
     # -- calendar --------------------------------------------------------------
     @property
@@ -197,7 +235,7 @@ class Economy:
     @property
     def market_share(self) -> float:
         m = self.p["market"]
-        return min(0.95, m["share_base"] + m["share_per_reputation_point"] * (self.reputation - 50))
+        return min(0.95, self.share_base + m["share_per_reputation_point"] * (self.reputation - 50))
 
     @property
     def receivable_total(self) -> float:
@@ -253,6 +291,10 @@ class Economy:
     def _generate_jobs(self) -> None:
         """One company day's share of a 3-day cargo cycle; NWC sees its market share."""
         frac, share = self.p["market"]["generation_fraction_per_day"], self.market_share
+        # Consolidation: NWC wins a route's business as a block of shipments (a
+        # forwarder's consolidation), not one stray parcel at a time. Same cargo
+        # on average, but fewer, fuller loads. Block size 1..2k-1, mean k.
+        block = max(1, int(self.p["market"].get("consolidation", 1)))
         dt = self._dt()
         for o, dests in self.w.routes_from.items():
             origin = self.w.airports[o]
@@ -263,8 +305,12 @@ class Economy:
             bonus = max(0, calculate_job_count(origin, dt) - 2 * len(per_kg))
             slots += [random.choice(per_kg) for _ in range(bonus)]
             for d in slots:
-                if random.random() < frac and random.random() < share:
-                    self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
+                if block == 1:
+                    if random.random() < frac and random.random() < share:
+                        self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
+                elif random.random() < frac * share / block:
+                    for _ in range(random.randint(1, 2 * block - 1)):
+                        self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
             if random.random() < SURGE_PROB.get(origin.get("node_role", "focus_city"), 0) * frac:
                 d = random.choice(per_kg)
                 self._add_job(_generate_surge_job(origin, self.w.airports[d], dt), o, d)
@@ -272,6 +318,7 @@ class Economy:
     def _add_job(self, job: Optional[dict], o: str, d: str) -> None:
         if not job:
             return
+        job["revenue_usd"] *= self.p["market"].get("rate_factor", 1.0)   # tuning: overall rate level
         hours = EXPIRY_HOURS.get(job["cargo_type"], 48)
         job["expire_day"] = self.day + max(0, math.ceil(hours / 24) - 1)
         self.jobs.setdefault((o, d), []).append(job)
@@ -324,15 +371,15 @@ class Economy:
         return [a for a in self.airframes if a.available_day <= self.day]
 
     def fill_leg(self, code: str, o: str, d: str, taken: set) -> Leg:
-        """Load the best-paying jobs per kg that fit the capacity."""
+        """Load the combination of jobs that pays most within the capacity
+        (exact for up to 12 jobs, else best revenue per kg first)."""
         cap, _ = self.w.capacity(code, o, d, self.today)
         leg = Leg(o, d)
         jobs = [j for j in self.jobs.get((o, d), []) if j["job_id"] not in taken]
-        for j in sorted(jobs, key=lambda j: j["revenue_usd"] / max(j["weight_kg"], 1), reverse=True):
-            if leg.payload_kg + j["weight_kg"] <= cap:
-                leg.jobs.append(j)
-                leg.payload_kg += j["weight_kg"]
-                leg.revenue += j["revenue_usd"]
+        for j in _best_load(jobs, cap):
+            leg.jobs.append(j)
+            leg.payload_kg += j["weight_kg"]
+            leg.revenue += j["revenue_usd"]
         return leg
 
     def evaluate(self, m: Mission) -> Optional[Result]:
@@ -365,7 +412,12 @@ class Economy:
         return Result(revenue, hire, fuel, fees, insurance, commission, bh, ferry, payload, capacity)
 
     def affordable(self, res: Result) -> bool:
-        return self.cash - res.cash_cost >= -self.p["company"]["credit_line_usd"]
+        """The bank lends up to the credit line, but keeps back a few days of
+        overhead: a flight may not leave too little to open the next sessions
+        (customers pay only after receivable_days)."""
+        c = self.p["company"]
+        reserve = c.get("cash_reserve_days", 0) * c["overhead_usd_per_day"]
+        return self.cash - res.cash_cost >= -c["credit_line_usd"] + reserve
 
     def fly(self, m: Mission) -> Result:
         res = self.evaluate(m)

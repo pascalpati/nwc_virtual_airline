@@ -451,6 +451,20 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
             MLW -4.5 t), and payload_range.py carries SimBrief-like fuel at
             landing: 30-min final + ~1 h alternate + contingency (5 %, min
             15 min), so short legs are MLW-limited as in SimBrief.
+  13.3c [x] Warm market at the start (2026-12-20): a new company used to see
+            one day's cargo on day 1 (22 jobs, nothing profitable). Two
+            cargo-only days now run before day 1 (economy.json warmup_days),
+            so day 1 opens with ~46 jobs; day-0 saves get it when loaded.
+  13.3d [x] Difficulty and ferry comparison (2026-12-20): market share is a
+            start-up difficulty (--difficulty easy 20 % / normal 15 % / hard
+            12 %, kept in the save; saves without it use 15 %). Cargo options
+            show what the same legs cost flown empty; the board lists every
+            aircraft's best four (no 25-option cap).
+  13.3e [x] Retuned for a playable board (2026-12-20): consolidation 4,
+            best-paying load, overhead $10,000/day, 14-day cash reserve.
+            Typical day 3-5 green options (was 1-2; days with none 30 % ->
+            ~10 %); careful play +10-17 % a year. visualisation/
+            daily_options.py measures the daily view; see docs/economy_design.md.
   13.4 [ ] Manual flight entry to settle a session (actual block time,
             fuel) Idea: fill the planned block time
             and fuel from the SimBrief OFP (fetch_ofp). Until the flight listener (Task 14) is working.

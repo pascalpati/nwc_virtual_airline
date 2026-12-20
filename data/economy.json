@@ -4,10 +4,12 @@
     "start_capital_usd": 1000000,
     "credit_line_usd": 500000,
     "credit_interest_pa": 0.12,
-    "overhead_usd_per_day": 5000,
+    "overhead_usd_per_day": 10000,
     "sales_commission_pct": 5.0,
     "cargo_insurance_pct_of_revenue": 0.3,
     "receivable_days": 14,
+    "cash_reserve_days": 14,
+    "_tuning_note": "2026-12-20 retune for a playable board: consolidation 4 (fuller loads, more green options each day) with overhead raised from 5,000 to 10,000 so the year stays at ~10-16 % for careful play. cash_reserve_days: a flight must leave this many days of overhead within the credit line, so profitable play is not bankrupted while customers have yet to pay. Check with visualisation/daily_options.py and economy_sim.py.",
     "bankruptcy_rule": "cash below minus the credit line at the start of a day, or no affordable hire with cash below zero"
   },
   "hire": {
@@ -37,7 +39,8 @@
     "max_block_hours": 14.0
   },
   "market": {
-    "share_base": 0.12,
+    "share_base": 0.15,
+    "difficulty": {"easy": 0.20, "normal": 0.15, "hard": 0.12},
     "share_per_reputation_point": 0.003,
     "index_start": 1.0,
     "index_sigma_daily": 0.03,
@@ -47,8 +50,11 @@
     "fuel_sigma_daily": 0.02,
     "fuel_reversion_daily": 0.05,
     "generation_fraction_per_day": 0.34,
+    "warmup_days": 2,
+    "consolidation": 4,
+    "rate_factor": 1.0,
     "index_mean": 1.0,
-    "note": "share_base: fraction of the network's cargo NWC is offered at reputation 50. index: the market rate multiplier, a mean-reverting random walk around index_mean (set index_mean below 1 for a slump such as 2023, above 1 for a boom such as 2021)."
+    "note": "share_base: fraction of the network's cargo NWC is offered at reputation 50; the default for a new company. difficulty: the share_base each start-up difficulty gives (dispatch_board.py --new --difficulty); a company keeps its own share_base in its save. index: the market rate multiplier, a mean-reverting random walk around index_mean (set index_mean below 1 for a slump such as 2023, above 1 for a boom such as 2021). consolidation: NWC wins a route's cargo as a block of 1 to 2k-1 shipments (mean k) instead of single shipments: the same cargo on average, in fewer and fuller loads. rate_factor: multiplies every job's price (overall rate level, for tuning). warmup_days: cargo-only days run before day 1 of a new company, so day 1 starts with a filled market (like day 3) instead of one day's cargo."
   },
   "reputation": {
     "start": 50,

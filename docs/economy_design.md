@@ -50,7 +50,7 @@ yourself with a partner first officer, which earns a small captain discount
 on the hire. The company is you, a sales agent paid on commission, a small
 operations-control desk (dispatch and flight following), the operator's
 licence and compliance, and outsourced accounting, insurance and handling
-contracts. That is the daily overhead of $5,000, about $1.8M a year.
+contracts. That is the daily overhead of $10,000, about $3.65M a year.
 
 **Where the aircraft start.** Each pool aircraft starts at the airport in
 `fleet.json` (`station_icao`), chosen by `visualisation/placement_study.py`
@@ -86,7 +86,7 @@ aircraft is expensive.
 At the start of the session:
 1. Customers' payments that have fallen due arrive. The sales commission
    (5% of revenue) is paid out of them.
-2. Daily overhead is charged ($5,000).
+2. Daily overhead is charged ($10,000).
 3. If cash is negative, a day's overdraft interest is charged (12% a year).
 4. The market rate index and the fuel price index each take one random
    step.
@@ -125,7 +125,7 @@ Then you fly:
 | Fuel | Burn × block hours × departure fuel price × fuel index | 27% |
 | Landing, handling, air-traffic charges | Existing airport fee model | 20% |
 | Sales commission | 5% of revenue, when the customer pays | 4.4% |
-| Daily overhead | $5,000 per company day | ~9% |
+| Daily overhead | $10,000 per company day (was $5,000 when these shares were measured) | ~9% |
 | Cargo insurance | 0.3% of revenue | 0.3% |
 | Overdraft interest | 12% a year on negative cash | ~0% |
 | **Net** | | **≈ +8%** |
@@ -288,24 +288,52 @@ as random cargo changes), a little below the smart player. About 1 year in
 charters offered.
 
 **Results, one year, $1.0M start** (median of 20 runs; net = change in
-equity; start positions from the placement study, overhead $5,000/day):
+equity; normal difficulty, 15 % market share; after the 2026-12-20 retune:
+consolidation 4, overhead $10,000/day, 14-day cash reserve):
 
 | Market | Player | Bankrupt | Net (median) | Margin |
 |---|---|---|---|---|
-| normal | smart | 0/20 | +$1.07M | +10.6% |
-| normal | casual | 0/20 | +$0.69M | +8.0% |
-| normal | planner | 0/20 | +$0.57M | +7.1% |
-| normal | favourite | 0/20 | +$0.01M | +0.2% |
-| normal | smart_1 | 0/20 | +$0.01M | +0.1% |
-| normal | widebody | 20/20 | −$1.34M | −70% |
-| normal | careless | 20/20 | −$1.38M | −91% |
-| slump | smart | 0/20 | −$0.30M | −4.7% |
-| slump | casual | 0/20 | −$0.49M | −9.3% |
-| slump | favourite | 1/20 | −$0.42M | −9.6% |
-| slump | smart_1 | 8/20 | −$0.94M | −20% |
-| boom | smart | 0/20 | +$2.85M | +19.1% |
-| boom | casual | 0/20 | +$1.73M | +16.8% |
-| boom | favourite | 0/20 | +$1.09M | +14.0% |
+| normal | smart | 0/20 | +$3.62M | +17.0% |
+| normal | planner | 0/20 | +$2.41M | +14.8% |
+| normal | casual | 0/20 | +$1.45M | +10.4% |
+| normal | smart_1 | 0/20 | +$1.78M | +10.7% |
+| normal | favourite | 0/20 | +$0.42M | +5.4% |
+| normal | widebody | 18/20 | −$1.51M | −33% |
+| normal | careless | 11/20 | −$1.50M | −26% |
+| slump | smart | 0/20 | +$0.37M | +2.9% |
+| slump | casual | 2/20 | −$0.26M | −2.6% |
+| slump | planner | 0/20 | −$0.33M | −3.2% |
+| slump | favourite | 1/20 | −$0.94M | −17% |
+| slump | smart_1 | 7/20 | −$1.23M | −15% |
+| slump | careless | 19/20 | −$1.50M | −52% |
+| boom | smart | 0/20 | +$7.32M | +25.7% |
+| boom | casual | 0/20 | +$3.99M | +21.3% |
+| boom | planner | 0/20 | +$5.25M | +24.5% |
+
+**What the player sees each session** (`visualisation/daily_options.py`,
+8 companies x 30 days): before the retune a typical day had 1–2 green
+(profitable) options and 30 % of days had none; now a typical day has
+3–5, about 1 day in 10 has none, and 4 in 5 have two or more.
+
+**The 2026-12-20 retune.** Playing the board showed mostly red options: with
+a 12–15 % market share each route held about one shipment at a time, so
+aircraft flew about half full and short-notice hire could not pay. Changes:
+- **Consolidation** (`market.consolidation` = 4): NWC wins a route's cargo
+  as a block of 1–7 shipments (mean 4), the way forwarders consolidate. The
+  same cargo on average, in fewer and fuller loads (load factor about 55 %
+  → 70 %).
+- **Best load:** a leg loads the combination of jobs that pays most within
+  the payload limit, not the best price per kg first.
+- **Overhead** $5,000 → $10,000 a day, to keep the yearly result for
+  careful play near 10–17 %. Overhead is not part of any option's profit,
+  so it trims the year without turning options red (lowering cargo rates
+  did, so `market.rate_factor` stays 1.0).
+- **Cash reserve** (`company.cash_reserve_days` = 14): a flight must leave
+  14 days of overhead within the credit line. Fuller loads cost more up
+  front while customers pay after 14 days; without the reserve the smart
+  player went bankrupt in 2–4 of 8 runs while worth $1.5M.
+- **Difficulty** sets the market share at the start: easy 20 %, normal
+  15 %, hard 12 %. **Warm-up:** two cargo-only days run before day 1.
 
 **Start positions matter.** With the original bases (many aircraft parked
 where no route allowed their type) and $2,000 overhead, the casual player

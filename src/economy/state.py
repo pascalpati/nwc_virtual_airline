@@ -47,6 +47,7 @@ def to_dict(e: Economy, session_open: bool) -> dict:
         "cash": e.cash,
         "receivables": [list(r) for r in e.receivables],
         "reputation": e.reputation,
+        "share_base": e.share_base,
         "market": e.market,
         "fuel_index": e.fuel_index,
         "jobs": [{"o": o, "d": d, "jobs": js} for (o, d), js in e.jobs.items() if js],
@@ -67,11 +68,12 @@ def to_dict(e: Economy, session_open: bool) -> dict:
 def from_dict(data: dict, params: dict, world: World) -> tuple[Economy, bool]:
     if data.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"unsupported save format {data.get('format_version')}")
-    e = Economy(params, world, seed=data["seed"], start=date.fromisoformat(data["start"]))
+    e = Economy(params, world, seed=data["seed"], start=date.fromisoformat(data["start"]), warm_up=False)
     e.day = data["day"]
     e.cash = data["cash"]
     e.receivables = [tuple(r) for r in data["receivables"]]
     e.reputation = data["reputation"]
+    e.share_base = float(data.get("share_base", params["market"]["share_base"]))
     e.market = data["market"]
     e.fuel_index = data["fuel_index"]
     e.jobs = {(x["o"], x["d"]): x["jobs"] for x in data["jobs"]}
@@ -109,8 +111,15 @@ class Company:
     # -- persistence -----------------------------------------------------------
     @classmethod
     def new(cls, seed: int = 0, start: date = date(2027, 1, 4), path: Path = SAVE_FILE,
-            params: Optional[dict] = None, world: Optional[World] = None) -> "Company":
-        co = cls(Economy(params or load_params(), world or World(), seed=seed, start=start), False, path)
+            params: Optional[dict] = None, world: Optional[World] = None,
+            difficulty: str = "normal") -> "Company":
+        """A new company. difficulty sets NWC's market share (economy.json market.difficulty)."""
+        params = params or load_params()
+        levels = params["market"].get("difficulty", {})
+        if difficulty not in levels:
+            raise ValueError(f"difficulty must be one of {', '.join(levels)}")
+        co = cls(Economy(params, world or World(), seed=seed, start=start,
+                         share_base=levels[difficulty]), False, path)
         co.save()
         return co
 
@@ -119,6 +128,8 @@ class Company:
              world: Optional[World] = None) -> "Company":
         data = json.loads(path.read_text(encoding="utf-8"))
         e, open_ = from_dict(data, params or load_params(), world or World())
+        if e.day == 0 and not open_ and not any(e.jobs.values()):
+            e.warm_up_market()                  # a save made before the warm-up existed
         return cls(e, open_, path)
 
     @classmethod

@@ -80,8 +80,6 @@ def api_options():
         airframe = request.args.get("airframe") or None
         per = 8 if airframe else 4
         pairs = session_options(co().e, airframe=airframe, per_airframe=per)
-        if not airframe:
-            pairs = pairs[:25]
         return jsonify({"options": _remember(pairs)})
 
 
@@ -204,6 +202,8 @@ def main() -> None:
     ap.add_argument("--save", type=Path, default=SAVE_FILE, help="company save file")
     ap.add_argument("--new", action="store_true", help="start a new company (the old save is kept as .bak)")
     ap.add_argument("--seed", type=int, default=0, help="random seed for a new company")
+    ap.add_argument("--difficulty", default="normal", choices=["easy", "normal", "hard"],
+                    help="new company only: market share 20 %% (easy), 15 %% (normal) or 12 %% (hard)")
     ap.add_argument("--start", default="2027-01-04", help="first company date for a new company")
     ap.add_argument("--open", action="store_true", help="open the board in the default browser")
     ap.add_argument("--name", default="NWC", help='name in the page title, e.g. NWC_Test for a test company')
@@ -212,8 +212,9 @@ def main() -> None:
 
     world = World()
     if args.new or not args.save.exists():
-        STATE["co"] = Company.new(seed=args.seed, start=date.fromisoformat(args.start), path=args.save, world=world)
-        print(f"New company saved to {args.save}")
+        STATE["co"] = Company.new(seed=args.seed, start=date.fromisoformat(args.start), path=args.save,
+                                  world=world, difficulty=args.difficulty)
+        print(f"New company ({args.difficulty}, market share {co().e.share_base:.0%}) saved to {args.save}")
     else:
         STATE["co"] = Company.load(args.save, world=world)
         print(f"Loaded {args.save} (company day {co().e.day})")

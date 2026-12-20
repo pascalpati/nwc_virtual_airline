@@ -39,6 +39,8 @@ first run) and serves a map at http://127.0.0.1:8766.
 ```
 
 - `--new --seed 7` — start a new company (the old save is kept as `.bak`)
+- `--difficulty easy|normal|hard` (with `--new`) — NWC's share of the cargo
+  market: 20 %, 15 % (default) or 12 %; the company keeps it in its save
 - `--save path` — use another save file
 - `--name NWC_Test` — show another name in the title ("NWC_Test — dispatch board"),
   so a test board on a copied save is easy to tell apart
@@ -46,12 +48,15 @@ first run) and serves a map at http://127.0.0.1:8766.
 
 How to play a session:
 1. **Start session**: a company day passes. Customers pay what is due,
-   the daily overhead ($5,000) is charged, new cargo and charter offers appear.
+   the daily overhead ($10,000) is charged, new cargo and charter offers appear.
 2. **Best options** ranks missions for every available aircraft: cargo legs,
    position + cargo, charters, and pure positioning (scored with what the
    aircraft could earn from there next session). Click one to see it on the
    map and its costs; **Fly this** settles it with estimated block hours and
    fuel.
+   Every aircraft's best four are listed (scroll for more). Cargo flights
+   also show **empty**: what the same legs would cost flown without cargo,
+   so a loss-making load can be compared with just ferrying the aircraft.
 3. **Aircraft** lets you pick one aircraft and price your own legs; cargo is
    loaded automatically on legs scheduled for its type, other legs fly
    empty.
@@ -77,6 +82,14 @@ positioning).
 
 `economy_sim.py` plays the economy with simulated players across market
 scenarios and writes `output/economy_sim.html`; see `docs/economy_design.md`.
+
+`daily_options.py` checks the board's day-to-day view instead of the year:
+it plays new companies and counts the profitable (green) options on each
+day. Run both after changing `data/economy.json`.
+
+```powershell
+.venv\Scripts\python -I visualisation\daily_options.py --seeds 8 --days 30
+```
 
 ## Start-position study
 

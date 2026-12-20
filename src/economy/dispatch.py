@@ -82,7 +82,21 @@ def session_options(e: Economy, airframe: Optional[str] = None, max_legs: int = 
         mine.sort(key=lambda t: t[1]["score"], reverse=True)
         out += _diverse(mine, per_airframe)
     out.sort(key=lambda t: t[1]["score"], reverse=True)
+    for m, d in out:
+        _add_ferry(e, m, d)
     return out
+
+
+def _add_ferry(e: Economy, m: Mission, d: dict) -> None:
+    """What flying the same legs empty would cost, so a loss-making cargo flight
+    can be compared with just positioning the aircraft there."""
+    d["ferry_profit"] = d["cargo_gain"] = None
+    if not any(l.payload_kg > 0 for l in m.legs):
+        return
+    res = e.evaluate(Mission(m.airframe, [Leg(l.o, l.d) for l in m.legs]))
+    if res is not None:
+        d["ferry_profit"] = round(res.profit)
+        d["cargo_gain"] = d["profit"] - d["ferry_profit"]
 
 
 def _diverse(ranked: list[tuple[Mission, dict]], n: int) -> list[tuple[Mission, dict]]:
@@ -126,7 +140,9 @@ def custom_mission(e: Economy, airframe: str, dests: list[str]) -> tuple[Optiona
     if res is None:
         return None, None, ("out of range, over an airport limit, or over the session's "
                             f"{e.p['session']['max_block_hours']} block hours")
-    return m, mission_dict(e, m, res), ""
+    d = mission_dict(e, m, res)
+    _add_ferry(e, m, d)
+    return m, d, ""
 
 
 # ── board ────────────────────────────────────────────────────────────────────
