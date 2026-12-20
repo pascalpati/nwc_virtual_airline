@@ -72,17 +72,31 @@ def range_factor(ac: dict) -> Optional[float]:
 def payload_at(ac: dict, distance_nm: float,
                tow_limit_kg: Optional[float] = None,
                ldw_limit_kg: Optional[float] = None) -> Optional[int]:
+    """Maximum payload (kg) for one leg; see payload_limit."""
+    r = payload_limit(ac, distance_nm, tow_limit_kg, ldw_limit_kg)
+    return None if r is None else r[0]
+
+
+def payload_limit(ac: dict, distance_nm: float,
+                  tow_limit_kg: Optional[float] = None,
+                  ldw_limit_kg: Optional[float] = None) -> Optional[tuple[int, str]]:
     """Maximum payload (kg) for one leg of `distance_nm`, or None if the
     aircraft data is incomplete.  0 means the leg cannot be flown at all.
 
     tow_limit_kg / ldw_limit_kg are airport performance limits (high, hot or
     short-runway airports — see takeoff_performance.py); they cap MTOW / MLW.
-    The range factor is still calibrated on the certified weights."""
+    The range factor is still calibrated on the certified weights.
+
+    Returns (payload kg, the limit that binds): "structural" (MZFW), "takeoff"
+    (MTOW for this distance), "tank", "landing" (MLW, reserve still on board),
+    "airport_takeoff" or "airport_landing" (an airport limit below MTOW/MLW)."""
     k = range_factor(ac)
     if k is None or not ac.get("oew_kg"):
         return None
     oew, mzfw, mtow = float(ac["oew_kg"]), float(ac["mzfw_kg"]), float(ac["mtow_kg"])
     mlw = float(ac.get("mlw_kg") or 0)
+    airport_to = bool(tow_limit_kg) and float(tow_limit_kg) < mtow
+    airport_ld = bool(ldw_limit_kg) and (not mlw or float(ldw_limit_kg) < mlw)
     if tow_limit_kg:
         mtow = min(mtow, float(tow_limit_kg))
     if ldw_limit_kg:
@@ -91,23 +105,25 @@ def payload_at(ac: dict, distance_nm: float,
     burn = float(ac["fuel_burn_kg_hr"])
     f = 1 - math.exp(-max(distance_nm, 0) / k)       # trip fuel / take-off weight
 
-    def max_zfw(cont: float, res: float) -> float:
+    def max_zfw(cont: float, res: float) -> tuple[float, str]:
         """Contingency as a fraction `cont` of trip fuel, plus fixed fuel `res`."""
         g = 1 - (1 + cont) * f                       # (ZFW + fixed fuel) / take-off weight
         if g <= 0:
-            return 0.0
-        limits = [mzfw,                              # structural
-                  mtow * g - res]                    # take-off weight
+            return 0.0, "airport_takeoff" if airport_to else "takeoff"
+        limits = [(mzfw, "structural"),
+                  (mtow * g - res, "airport_takeoff" if airport_to else "takeoff")]
         if cap:                                      # tank size
-            limits.append((cap - res) * g / ((1 + cont) * f) - res if f > 0 else mzfw)
+            limits.append(((cap - res) * g / ((1 + cont) * f) - res if f > 0 else mzfw, "tank"))
         if mlw:                                      # landing weight (reserve + contingency
-            limits.append(mlw * g / (1 - f) - res)   # are still on board)
-        return min(limits)
+            limits.append((mlw * g / (1 - f) - res,  # are still on board)
+                           "airport_landing" if airport_ld else "landing"))
+        return min(limits, key=lambda x: x[0])
 
     # contingency = max(5 % of trip, 15 min of burn): the larger one limits more
     res = _reserve_kg(burn)
-    zfw = min(max_zfw(CONTINGENCY, res), max_zfw(0.0, res + burn * CONTINGENCY_MIN_HRS))
-    return max(0, int(zfw - oew))
+    zfw, why = min(max_zfw(CONTINGENCY, res), max_zfw(0.0, res + burn * CONTINGENCY_MIN_HRS),
+                   key=lambda x: x[0])
+    return max(0, int(zfw - oew)), why
 
 
 def curve_points(ac: dict) -> Optional[dict]:
@@ -204,11 +220,13 @@ def route_capability(ac: dict, distance_nm: float,
       unknown          aircraft data incomplete
     """
     lim = airport_limits(ac, origin, dest, when)
-    cap = payload_at(ac, distance_nm, lim["tow_limit_kg"], lim["ldw_limit_kg"])
-    if cap is None:
+    r = payload_limit(ac, distance_nm, lim["tow_limit_kg"], lim["ldw_limit_kg"])
+    if r is None:
         return {"status": "unknown", "max_payload_kg": ac.get("max_cargo_weight_kg") or ac.get("max_kg")}
+    cap, why = r
     full = payload_at(ac, distance_nm)                # same leg without airport limits
-    out = {"max_payload_kg": cap, "distance_nm": round(distance_nm)}
+    out = {"max_payload_kg": cap, "distance_nm": round(distance_nm), "limited_by": why,
+           "tow_limited_by": lim["tow_limited_by"], "ldw_limited_by": lim["ldw_limited_by"]}
     if cap < full:
         out["airport_limited"] = (f"take-off {lim['tow_limited_by']}"
                                   if lim["tow_limit_kg"] and lim["tow_limit_kg"] < float(ac["mtow_kg"])

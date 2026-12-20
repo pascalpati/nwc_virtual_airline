@@ -123,12 +123,17 @@ class World:
 
     def capacity(self, code: str, o: str, d: str, when: date) -> tuple[float, str]:
         """(max payload kg, status) for this type on o→d in the month of `when`."""
+        c = self.capacity_info(code, o, d, when)
+        return float(c.get("max_payload_kg") or 0), c["status"]
+
+    def capacity_info(self, code: str, o: str, d: str, when: date) -> dict:
+        """route_capability for this type on o→d in the month of `when`, cached;
+        includes limited_by, the limit that caps the payload."""
         key = (code, o, d, when.month)
         if key not in self._cap:
             spec = self.spec_by_code[code]
-            cap = route_capability(spec, self.nm(o, d), self.airports[o], self.airports[d],
-                                   datetime(when.year, when.month, 15))
-            self._cap[key] = (float(cap.get("max_payload_kg") or 0), cap["status"])
+            self._cap[key] = route_capability(spec, self.nm(o, d), self.airports[o], self.airports[d],
+                                              datetime(when.year, when.month, 15))
         return self._cap[key]
 
     def leg_static(self, code: str, o: str, d: str) -> dict:
