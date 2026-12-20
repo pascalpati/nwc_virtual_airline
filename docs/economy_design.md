@@ -102,18 +102,33 @@ At the start of the session:
 Then you fly:
 
 9. Choose **one available aircraft**. It starts wherever it was left.
-10. Fly up to **2 legs**, or 3 for a charter with its positioning leg,
-    within **14 block hours**. A leg is either:
+10. A mission has up to **3 legs**, positioning legs included (for example:
+    position, then two cargo legs; or a charter with its positioning leg).
+    On the dispatch board you **accept** it and fly it **leg by leg, over
+    as many sessions as you like** (2026-12-20): the legs flown in one
+    session add up to at most **14 block hours**, and no single leg may be
+    longer. The simulated players still fly a whole mission in one session,
+    within 14 block hours. A leg is either:
     - a **revenue leg** on a scheduled route (`data/routes.json`) that
       allows the aircraft type, carrying the jobs you pick, within the
       payload-range and airport weight limits; or
     - a **positioning (ferry) leg** to any airport within ferry range, empty.
-11. When the session is booked, NWC pays **hire + fuel + fees + cargo
-    insurance immediately**. Revenue becomes money owed, payable 14 days
-    later. You can't fly if paying would take cash below minus the credit
-    line.
-12. The aircraft stays at the last destination. Its hours count toward its
-    next maintenance check.
+11. Each leg is settled when it is flown: NWC pays that leg's **hire + fuel
+    + fees + cargo insurance** that day (fuel at that day's price). Its
+    revenue becomes money owed, payable 14 days later. You can't accept a
+    mission, or fly a leg, if paying would take cash below minus the credit
+    line (less the reserve). The hire's minimum block hours apply to the
+    whole mission, topped up after its last leg.
+12. **Accepting freezes the cargo:** its jobs leave the market, their price
+    is locked at the market index of the day you accept, and they don't
+    expire. Between sessions the aircraft waits where it landed **at no
+    cost**: the daily overhead is charged every session anyway. Only one
+    mission is open at a time.
+13. **Abandoning** a mission: cargo already delivered is paid; the rest goes
+    back to the market, and reputation drops as for a skipped session
+    (−0.5). An open session closes.
+14. The aircraft stays at the last destination. Its hours count toward its
+    next maintenance check, which starts after the mission's last leg.
 
 ### 3.2 Money
 

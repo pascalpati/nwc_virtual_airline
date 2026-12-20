@@ -387,8 +387,12 @@ class Economy:
             leg.revenue += j["revenue_usd"]
         return leg
 
-    def evaluate(self, m: Mission) -> Optional[Result]:
-        """Money for a mission, or None if it breaks a physical or session limit."""
+    def evaluate(self, m: Mission, per_leg_cap: bool = False) -> Optional[Result]:
+        """Money for a mission, or None if it breaks a physical or session limit.
+
+        The session block-hour cap applies to the whole mission (one session,
+        as the simulated players fly), or with per_leg_cap to each leg: the
+        dispatch board's missions may be flown over several sessions."""
         af, hp, cp = m.airframe, self.p["hire"]["types"][m.airframe.code], self.p["company"]
         bh = ferry = fuel = fees = payload = capacity = revenue = 0.0
         for leg in m.legs:
@@ -402,12 +406,14 @@ class Economy:
             fuel += s["fuel_kg"] * s["fuel_price"] * self.fuel_index
             fees += s["landing"] + s["atc"] + _calculate_handling_fee(
                 self.w.airports[leg.o], self.w.airports[leg.d], af.icao, leg.payload_kg)
+            if per_leg_cap and s["bh"] > self.p["session"]["max_block_hours"]:
+                return None
             payload += leg.payload_kg
             capacity += cap
             revenue += leg.revenue * self.market
             if leg.payload_kg == 0:
                 ferry += s["bh"]
-        if bh > self.p["session"]["max_block_hours"]:
+        if (not per_leg_cap and bh > self.p["session"]["max_block_hours"]) or len(m.legs) > self.p["session"]["max_legs"]:
             return None
         if m.charter:
             revenue = m.charter["price"]
@@ -455,6 +461,60 @@ class Economy:
                   "payload_kg", "capacity_kg"):
             self.totals[k] += getattr(res, k)
         return res
+
+    # -- one leg at a time (dispatch board missions flown over several sessions) --
+    def leg_result(self, af: Airframe, leg: Leg, revenue: float) -> Result:
+        """Money for one leg of an accepted mission; revenue was locked when it was accepted."""
+        cp = self.p["company"]
+        cap, _ = self.w.capacity(af.code, leg.o, leg.d, self.today)
+        s = self.w.leg_static(af.code, leg.o, leg.d)
+        hire = (self.p["hire"]["types"][af.code]["usd_per_bh"] * s["bh"]
+                * (1 - self.p["hire"]["captain_discount_pct"] / 100))
+        fees = s["landing"] + s["atc"] + _calculate_handling_fee(
+            self.w.airports[leg.o], self.w.airports[leg.d], af.icao, leg.payload_kg)
+        return Result(revenue, hire, s["fuel_kg"] * s["fuel_price"] * self.fuel_index, fees,
+                      revenue * cp["cargo_insurance_pct_of_revenue"] / 100,
+                      revenue * cp["sales_commission_pct"] / 100, s["bh"],
+                      s["bh"] if leg.payload_kg == 0 else 0.0, leg.payload_kg, cap)
+
+    def fly_leg(self, af: Airframe, leg: Leg, revenue: float, charter_done: bool = False) -> Result:
+        """Settle one leg: costs today, revenue owed by customers in receivable_days."""
+        res = self.leg_result(af, leg, revenue)
+        self._book("hire", -res.hire, f"{af.name} {leg.o}-{leg.d} {res.block_hours:.1f} BH")
+        self._book("fuel", -res.fuel)
+        self._book("fees", -res.fees)
+        if res.insurance:
+            self._book("insurance", -res.insurance)
+        if revenue:
+            self.receivables.append((self.day + self.p["company"]["receivable_days"], revenue, res.commission))
+        n = len(leg.jobs)
+        self.counts["jobs"] += n
+        self.reputation += self.p["reputation"]["per_job_delivered"] * n
+        self.counts["legs"] += 1
+        self.counts["ferry_legs"] += leg.payload_kg == 0
+        if charter_done:
+            self.counts["charters_flown"] += 1
+            self.reputation += self.p["reputation"]["per_charter_flown"]
+        af.location = leg.d
+        af.bh_since_check += res.block_hours
+        for k in ("revenue", "hire", "fuel", "fees", "insurance", "block_hours", "ferry_hours",
+                  "payload_kg", "capacity_kg"):
+            self.totals[k] += getattr(res, k)
+        return res
+
+    def finish_mission(self, af: Airframe, block_hours: float) -> float:
+        """After a mission's last leg (or when it is abandoned): the hire's minimum
+        block hours, then a maintenance check if one is due. Returns the top-up."""
+        hp = self.p["hire"]["types"][af.code]
+        top = hp["usd_per_bh"] * max(0.0, hp["min_bh"] - block_hours) * (1 - self.p["hire"]["captain_discount_pct"] / 100)
+        if top > 0:
+            self._book("hire", -top, f"{af.name} minimum hire {hp['min_bh']} BH")
+            self.totals["hire"] += top
+        mp = self.p["maintenance"]
+        if af.bh_since_check >= mp["check_every_bh"][af.code]:
+            af.bh_since_check = 0
+            af.available_day = self.day + 1 + mp["downtime_days"]
+        return top
 
     def end_day(self, res: Optional[Result], m: Optional[Mission]) -> None:
         r = self.p["reputation"]

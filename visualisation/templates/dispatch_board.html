@@ -189,10 +189,10 @@ function drawHeader(){
     +k('Credit headroom',kusd(c.headroom),c.headroom<200000?'neg':'')+k('Reputation',c.reputation.toFixed(1))+k('Market share',c.market_share_pct+'%')
     +k('Cargo rates',(c.market_index*100).toFixed(0)+'%',c.market_index<.95?'neg':c.market_index>1.05?'pos':'')+k('Fuel price',(c.fuel_index*100).toFixed(0)+'%',c.fuel_index>1.05?'neg':c.fuel_index<.95?'pos':'');
   $('#sessbtn').innerHTML = c.bankrupt ? '' : c.session_open
-    ? `<button onclick="skipSession()">Skip session</button>`
+    ? (B.mission&&B.mission.session_legs ? `<button onclick="endSession()">End session</button>` : `<button onclick="skipSession()">Skip session</button>`)
     : `<button class="primary" onclick="startSession()">Start session (day ${c.day+1})</button>`;
   $('#banner').innerHTML = c.bankrupt ? `<div class="banner bad">Cash fell below the credit line: the company is bankrupt. Start a new company with <code>--new</code>.</div>`
-    : c.session_open ? '' : `<div class="banner">Start a session to open company day ${c.day+1}: customers pay what is due, $${fmt(c.overhead_per_day)} overhead is charged, new cargo and charter offers appear.</div>`;
+    : c.session_open ? '' : `<div class="banner">Start a session to open company day ${c.day+1}: customers pay what is due, $${fmt(c.overhead_per_day)} overhead is charged, new cargo and charter offers appear.${B.mission?` Your accepted mission continues with leg ${B.mission.next+1}.`:''}</div>`;
   $('#charters').innerHTML = B.charters.map(ch=>`<div class="charter"><b>Charter offer — ${ch.customer}</b><br>${ch.legs.map(l=>l.join('→')).join(', ')} · pays <b>${usd(ch.price)}</b> · ${ch.types.map(t=>TYPE_NAME[t]||t).join('/')} · ${ch.days_left} day(s) left</div>`).join('');
   drawSpark();
 }
@@ -219,11 +219,11 @@ function card(o){
       + (l.note?`<tr><td></td><td colspan="4" class="${l.note_kind==='limit'?'cap':'muted'}">${l.note_kind==='limit'?'⚠ ':''}${l.note}</td></tr>`:'')).join('')}</table>
     <table style="margin-top:4px"><tr><td>Revenue</td><td class="num">${usd(o.revenue)}</td><td>Hire</td><td class="num">${usd(-o.hire)}</td><td>Fuel</td><td class="num">${usd(-o.fuel)}</td></tr>
      <tr><td>Fees</td><td class="num">${usd(-o.fees)}</td><td>Commission</td><td class="num">${usd(-o.commission)}</td><td>Insurance</td><td class="num">${usd(-o.insurance)}</td></tr>
-     <tr><td colspan="6" class="muted">Paid now: ${usd(o.cash_cost)} (hire, fuel, fees, insurance). Revenue is paid in 14 company days.</td></tr></table>
+     <tr><td colspan="6" class="muted">Costs ${usd(o.cash_cost)} (hire, fuel, fees, insurance), paid as each leg is flown. Each leg's revenue is paid 14 company days after it lands.</td></tr></table>
     ${o.ferry_profit==null?'':`<div style="margin-top:4px">Same legs flown empty (ferry only): <span class="neg">${usd(o.ferry_profit)}</span>. Carrying the cargo is <span class="${o.cargo_gain>=0?'pos':'neg'}">${usd(o.cargo_gain)}</span> ${o.cargo_gain>=0?'better':'worse'} than ferrying.</div>`}
-    <div class="row" style="margin-top:6px"><span class="muted">${!open?'Start a session to fly.':!o.affordable?'Not enough cash and credit.':''}</span>
+    <div class="row" style="margin-top:6px"><span class="muted">${!open?'Start a session to accept it.':!o.affordable?'Not enough cash and credit.':o.legs.length>1?'Fly the legs now or in later sessions.':''}</span>
      <span><button onclick="event.stopPropagation();simbrief('${o.id}')">Plan in SimBrief</button>
-     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();fly('${o.id}')">Fly this (settle with estimates)</button></span></div>
+     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();accept('${o.id}')">Accept mission</button></span></div>
     <div class="sb" id="sb-${o.id}" onclick="event.stopPropagation()"></div>
    </div></div>`;
 }
@@ -246,7 +246,44 @@ function listOptions(target, opts, empty){
   target.innerHTML = opts.length ? opts.map(card).join('') : `<div class="muted">${empty}</div>`;
 }
 
+function missionPanel(ms){
+  const open=B.company.session_open;
+  const rows=ms.legs.map((l,i)=>`<tr${l.flown_day!=null?' class="muted"':''}><td>${l.flown_day!=null?'✓':l.next?'▶':''} Leg ${i+1}</td><td>${l.o}→${l.d}</td>
+     <td class="muted">${l.nm} nm · ${l.block_hours.toFixed(1)} h</td><td class="num">${l.kind==='ferry'?'empty':(l.payload_kg/1000).toFixed(1)+' t'}</td>
+     <td class="num">${l.flown_day!=null?`<span class="${l.profit>=0?'pos':'neg'}">${kusd(l.profit)}</span> <span class="muted">day ${l.flown_day}</span>`:l.revenue_usd?kusd(l.revenue_usd):''}</td></tr>`
+     + (l.jobs.length&&l.flown_day==null?`<tr><td></td><td colspan="4" class="muted">${summJobs(l.jobs)} · held for you</td></tr>`:'')).join('');
+  const nl=ms.legs[ms.next];
+  return `<div class="card sel" style="cursor:default">
+   <div class="top"><div><span class="route">${ms.route}</span><span class="tag k-${ms.charter?'charter':'cargo'}">accepted</span></div>
+    <div class="profit ${ms.estimate_profit>=0?'pos':'neg'}">${usd(ms.estimate_profit)}</div></div>
+   <div class="top"><span class="muted">${ms.airframe} · ${TYPE_NAME[ms.code]} · at ${ms.location}${ms.charter?` · ${ms.charter} charter`:''}</span>
+    <span class="muted">accepted day ${ms.accepted_day} · flown so far ${kusd(ms.profit_so_far)}</span></div>
+   <table style="margin-top:6px">${rows}</table>
+   <div style="margin-top:6px">Next: <b>leg ${ms.next+1}, ${nl.o}→${nl.d}</b> · ${nl.block_hours.toFixed(1)} h · costs ${usd(ms.next_cash_cost)} · leg profit <span class="${ms.next_profit>=0?'pos':'neg'}">${usd(ms.next_profit)}</span>
+    ${ms.session_legs?`<span class="muted"> · this session so far ${ms.session_block_hours.toFixed(1)} of ${ms.max_block_hours} h</span>`:''}</div>
+   ${ms.next_blocked?`<div class="cap" style="margin-top:4px">${ms.next_blocked}</div>`:''}
+   <div class="row" style="margin-top:8px"><button onclick="abandonMission()">Abandon mission</button>
+    <span><button onclick="simbrief('active')">Plan in SimBrief</button>
+    <button class="primary" ${open&&!ms.next_blocked&&!B.company.bankrupt?'':'disabled'} onclick="flyLeg()">Leg ${ms.next+1} flown (settle with estimates)</button></span></div>
+   <div class="sb" id="sb-active"></div>
+   <div class="muted" style="margin-top:6px">The aircraft waits at ${ms.location} between sessions at no cost. Abandoning returns the unflown cargo to the market and costs a little reputation; delivered cargo is still paid.</div>
+  </div>`;
+}
+function drawMission(ms){
+  selLayer.clearLayers(); const pts=[];
+  ms.legs.forEach((l,i)=>{ const a=AP[l.o], b=AP[l.d]; if(!a||!b) return; const line=gc(a,b); pts.push(...line);
+    const col = l.flown_day!=null?'#7d8a94':l.kind==='ferry'?'#c9d3da':l.kind==='charter'?css('--con'):css('--good');
+    L.polyline(line,{color:col,weight:l.next?5:3.5,opacity:.95,dashArray:l.kind==='ferry'||l.flown_day!=null?'4 7':null})
+      .bindTooltip(`Leg ${i+1}: ${l.o}→${l.d}${l.flown_day!=null?' · flown':l.next?' · next':''}`).addTo(selLayer);
+    L.circleMarker(line[line.length-1],{radius:5,color:col,fillColor:col,fillOpacity:1}).addTo(selLayer); });
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.35),{maxZoom:6});
+}
 async function loadBest(){
+  if(B.mission){
+    ALL=[]; drawNetwork();
+    $('#p-best').innerHTML=`<div class="muted" style="margin:0 2px 8px">Mission accepted: fly its legs in order, now or in later sessions. New options appear once it's finished or abandoned.</div>`+missionPanel(B.mission);
+    drawMission(B.mission); return;
+  }
   $('#p-best').innerHTML='<div class="muted">Working out the best missions…</div>';
   const {options}=await api('/api/options');
   ALL=options; drawNetwork(); showBest();
@@ -312,10 +349,10 @@ async function startSession(){ try{ render(await api('/api/session/start',{})); 
 async function skipSession(){ if(!confirm('Close this session without flying? Reputation drops slightly (−0.5).')) return;
   try{ render(await api('/api/skip',{})); }catch(e){ toast(e.message); } }
 async function simbrief(id){
-  const box=$('#sb-'+id), o=OPTS[id];
-  box.innerHTML=`<span class="muted">Asking SimBrief for ${o.legs.length} plan(s)… this can take up to a minute per leg.</span>`;
+  const box=$('#sb-'+id), n=id==='active'?B.mission.legs.filter(l=>l.flown_day==null).length:OPTS[id].legs.length;
+  box.innerHTML=`<span class="muted">Asking SimBrief for ${n} plan(s)… this can take up to a minute per leg.</span>`;
   try{
-    const r=await api('/api/simbrief',{id});
+    const r=await api('/api/simbrief',id==='active'?{active:true}:{id});
     const gen=r.legs.some(l=>l.mode==='generated');
     box.innerHTML=(r.note?`<div class="neg">${r.note}</div>`:'')
       + `<div class="muted">${gen?'Plans generated in SimBrief: open each briefing.':'Open each pre-filled SimBrief form, check it and press Generate (signed in to SimBrief).'}</div>`
@@ -323,9 +360,23 @@ async function simbrief(id){
           <a href="${l.url}" target="_blank" rel="noopener">${l.mode==='generated'?'briefing':'SimBrief form'} ↗</a></div>`).join('');
   }catch(e){ box.innerHTML=`<span class="neg">${e.message}</span>`; }
 }
-async function fly(id){
-  const o=OPTS[id]; if(!confirm(`Fly ${o.route} with ${o.airframe}?\nPaid now: ${usd(o.cash_cost)}. Expected profit ${usd(o.profit)}.`)) return;
-  try{ const r=await api('/api/fly',{id}); render(r.board); toast(`Flown and settled: ${usd(r.profit)}. Session closed.`, 5000); }catch(e){ toast(e.message); }
+async function accept(id){
+  const o=OPTS[id];
+  if(!confirm(`Accept ${o.route} with ${o.airframe}?\nIts cargo is held for you: fly the ${o.legs.length} leg(s) now or in later sessions.\nExpected profit ${usd(o.profit)}.`)) return;
+  try{ render(await api('/api/accept',{id})); toast('Mission accepted: fly leg 1 when ready.'); }catch(e){ toast(e.message); }
+}
+async function flyLeg(){
+  const ms=B.mission, l=ms.legs[ms.next];
+  if(!confirm(`Leg ${ms.next+1} ${l.o}→${l.d} flown?\nSettles with estimates: costs ${usd(ms.next_cash_cost)}, leg profit ${usd(ms.next_profit)}.`)) return;
+  try{ const r=await api('/api/leg',{}); render(r.board);
+       toast(r.done?`Mission complete: last leg ${usd(r.profit)}. Session closed.`:`Leg settled: ${usd(r.profit)}. Fly the next one, or end the session.`, 5000); }catch(e){ toast(e.message); }
+}
+async function endSession(){
+  try{ render(await api('/api/session/end',{})); toast(B.mission?`Session closed. ${B.mission.airframe} waits at ${B.mission.location}.`:'Session closed.'); }catch(e){ toast(e.message); }
+}
+async function abandonMission(){
+  if(!confirm('Abandon the rest of this mission?\nDelivered cargo is still paid. The unflown cargo goes back to the market, reputation drops a little, and an open session closes.')) return;
+  try{ render(await api('/api/abandon',{})); toast('Mission abandoned.'); }catch(e){ toast(e.message); }
 }
 api('/api/board').then(render).catch(e=>toast(e.message, 10000));
 </script></body></html>

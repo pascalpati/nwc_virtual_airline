@@ -57,15 +57,24 @@ How to play a session:
 2. **Best options** ranks missions for every available aircraft: cargo legs,
    position + cargo, charters, and pure positioning (scored with what the
    aircraft could earn from there next session). Click one to see it on the
-   map and its costs; **Fly this** settles it with estimated block hours and
-   fuel.
+   map and its costs; **Accept mission** holds its cargo for you (off the
+   market, price locked, no expiry). A mission has at most 3 legs.
+2a. The accepted mission replaces the list. Fly its legs in order, now or
+   in later sessions: **Leg N flown** settles that leg with estimated block
+   hours and fuel. Legs flown in one session add up to at most 14 h; the
+   board says when the next leg must wait for the next session.
+   **End session** closes the day after flying some legs; the aircraft waits
+   where it landed at no cost. The session closes by itself after the last
+   leg. **Abandon mission** returns the unflown cargo to the market
+   (delivered cargo is still paid, −0.5 reputation).
    Every aircraft's best four are listed (scroll for more). Cargo flights
    also show **empty**: what the same legs would cost flown without cargo,
    so a loss-making load can be compared with just ferrying the aircraft.
 3. **Aircraft** lets you pick one aircraft and price your own legs; cargo is
    loaded automatically on legs scheduled for its type, other legs fly
    empty.
-4. **Skip session** closes the day without flying (−0.5 reputation).
+4. **Skip session** closes the day without flying (−0.5 reputation). With a
+   mission open, the aircraft keeps waiting.
 
 **Plan in SimBrief** (on an opened mission) plans every leg with the
 aircraft's SimBrief profile, NWC callsign and the board's cargo in kg

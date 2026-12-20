@@ -35,7 +35,8 @@
     "captain_discount_pct": 5.0
   },
   "session": {
-    "max_legs": 2,
+    "_note": "max_legs: legs in one mission, positioning legs included (2026-12-20: 3)",
+    "max_legs": 3,
     "max_block_hours": 14.0
   },
   "market": {

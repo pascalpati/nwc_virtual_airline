@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from src.economy.engine import ROOT, Economy, Mission, Result, World, load_params
+from src.economy.engine import ROOT, Economy, Leg, Mission, Result, World, load_params
 
 SAVE_DIR = ROOT / "data" / "company"
 SAVE_FILE = SAVE_DIR / "nwc_company.json"
@@ -109,14 +109,24 @@ class Company:
     """The saved company plus the session flow the dispatch board drives.
 
     A session is one company day: `start_session` opens it (customers pay,
-    overhead, new cargo and charters), then exactly one of `fly` or `skip`
-    closes it. Every change is saved straight away.
+    overhead, new cargo and charters), then `fly` or `skip` closes it.
+    Every change is saved straight away.
+
+    The dispatch board flies a mission leg by leg instead, over as many
+    sessions as the player needs: `accept` hires the aircraft and freezes the
+    cargo (off the market, price locked, no expiry); each `fly_leg` settles
+    one leg; the session closes with `end_session`, or by itself after the
+    last leg. Between sessions the aircraft waits where it landed, at no
+    cost. `abandon` gives up the rest: unflown cargo goes back to the market
+    and reputation drops as for a skipped session.
     """
 
-    def __init__(self, economy: Economy, session_open: bool = False, path: Path = SAVE_FILE):
+    def __init__(self, economy: Economy, session_open: bool = False, path: Path = SAVE_FILE,
+                 mission: Optional[dict] = None):
         self.e = economy
         self.session_open = session_open
         self.path = path
+        self.mission = mission                  # the accepted mission being flown, or None
 
     # -- persistence -----------------------------------------------------------
     @classmethod
@@ -143,7 +153,7 @@ class Company:
         e, open_ = from_dict(data, params or load_params(), world or World())
         if e.day == 0 and not open_ and not any(e.jobs.values()):
             e.warm_up_market()                  # a save made before the warm-up existed
-        return cls(e, open_, path)
+        return cls(e, open_, path, data.get("mission"))
 
     @classmethod
     def load_or_new(cls, path: Path = SAVE_FILE, seed: int = 0, world: Optional[World] = None) -> "Company":
@@ -154,7 +164,8 @@ class Company:
         at most two backups: .bak, and .replaced.bak from Company.new)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(to_dict(self.e, self.session_open), indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(dict(to_dict(self.e, self.session_open), mission=self.mission),
+                                  indent=1), encoding="utf-8")
         if self.path.exists():
             os.replace(self.path, previous_backup(self.path))
         os.replace(tmp, self.path)
@@ -191,6 +202,135 @@ class Company:
     def skip(self) -> None:
         if not self.session_open:
             raise RuntimeError("no open session")
+        if self.mission and self.mission["session"]["legs"]:
+            raise RuntimeError("legs were flown this session: end the session instead")
         self.e.end_day(None, None)
         self.session_open = False
+        self.save()
+
+    # -- missions flown leg by leg -------------------------------------------------
+    def _airframe(self):
+        return next(a for a in self.e.airframes if a.name == self.mission["airframe"])
+
+    @staticmethod
+    def _leg(x: dict) -> Leg:
+        return Leg(x["o"], x["d"], x["jobs"], x["payload_kg"], 0.0)
+
+    def accept(self, m: Mission) -> Result:
+        """Hire the aircraft for the mission and freeze its cargo."""
+        if not self.session_open:
+            raise RuntimeError("start a session first")
+        if self.mission:
+            raise RuntimeError("finish or abandon the mission you have accepted first")
+        res = self.e.evaluate(m, per_leg_cap=True)
+        if res is None:
+            raise ValueError("mission breaks a physical or session limit")
+        if not self.e.affordable(res):
+            raise ValueError("not enough cash and credit for the hire and costs")
+        e, legs = self.e, []
+        for i, leg in enumerate(m.legs):
+            ids = {j["job_id"] for j in leg.jobs}
+            if ids:                                # off the market: nobody else takes it
+                e.jobs[(leg.o, leg.d)] = [j for j in e.jobs.get((leg.o, leg.d), []) if j["job_id"] not in ids]
+            revenue = (m.charter["price"] if i == len(m.legs) - 1 else 0.0) if m.charter else leg.revenue * e.market
+            legs.append({"o": leg.o, "d": leg.d, "jobs": leg.jobs, "payload_kg": leg.payload_kg,
+                         "revenue_usd": revenue, "flown_day": None, "profit": None})
+        if m.charter:
+            e.charters.remove(m.charter)
+        self.mission = {"airframe": m.airframe.name, "accepted_day": e.day, "legs": legs,
+                        "charter": m.charter, "estimate": {"profit": round(res.profit), "block_hours": res.block_hours},
+                        "block_hours": 0.0, "session": {"day": e.day, "legs": [], "block_hours": 0.0}}
+        self.save()
+        return res
+
+    def next_leg(self) -> Optional[int]:
+        if not self.mission:
+            return None
+        return next((i for i, x in enumerate(self.mission["legs"]) if x["flown_day"] is None), None)
+
+    def _session(self) -> dict:
+        s = self.mission["session"]
+        if s["day"] != self.e.day:                 # a new session since the last leg
+            s.update(day=self.e.day, legs=[], block_hours=0.0)
+        return s
+
+    def leg_check(self) -> tuple[Optional[Result], str]:
+        """(money for the next leg, "" or why it can't be flown now)."""
+        i = self.next_leg()
+        if i is None:
+            return None, "no accepted mission"
+        x, af = self.mission["legs"][i], self._airframe()
+        res = self.e.leg_result(af, self._leg(x), x["revenue_usd"])
+        if not self.session_open:
+            return res, "start a session first"
+        s, cap = self._session(), self.e.p["session"]["max_block_hours"]
+        if s["legs"] and s["block_hours"] + res.block_hours > cap:
+            return res, (f"this session already has {s['block_hours']:.1f} h; with {res.block_hours:.1f} h more "
+                         f"it would pass {cap:g} h: fly it next session")
+        if not self.e.affordable(res):
+            return res, "not enough cash and credit for this leg's costs"
+        return res, ""
+
+    def fly_leg(self) -> tuple[Result, bool]:
+        """Settle the next leg with estimated block hours and fuel. Returns
+        (result, mission finished). The session closes after the last leg."""
+        res, why = self.leg_check()
+        if why:
+            raise (RuntimeError if res is None or not self.session_open else ValueError)(why)
+        i, ms, af = self.next_leg(), self.mission, self._airframe()
+        x, last = ms["legs"][i], i == len(ms["legs"]) - 1
+        res = self.e.fly_leg(af, self._leg(x), x["revenue_usd"], charter_done=bool(ms["charter"]) and last)
+        x["flown_day"], x["profit"] = self.e.day, round(res.profit)
+        ms["block_hours"] += res.block_hours
+        s = self._session()
+        s["legs"].append(i)
+        s["block_hours"] += res.block_hours
+        if last:
+            self.e.finish_mission(af, ms["block_hours"])
+            self._close_session()
+            self.mission = None
+        self.save()
+        return res, last
+
+    def _close_session(self) -> None:
+        """End the open session with the legs flown in it (history and reputation)."""
+        ms, s = self.mission, self.mission["session"]
+        if not s["legs"] or s["day"] != self.e.day:
+            self.e.end_day(None, None)
+        else:
+            af = self._airframe()
+            legs = [ms["legs"][i] for i in s["legs"]]
+            # history records the session's profit: the legs' profits as revenue, no costs
+            res = Result(sum(x["profit"] for x in legs), 0, 0, 0, 0, 0, s["block_hours"], 0, 0, 0)
+            self.e.end_day(res, Mission(af, [self._leg(x) for x in legs], charter=ms["charter"]))
+        self.session_open = False
+
+    def end_session(self) -> None:
+        """Close a session after flying some of the mission's legs; the aircraft waits."""
+        if not self.session_open:
+            raise RuntimeError("no open session")
+        if not self.mission or not self._session()["legs"]:
+            raise RuntimeError("no leg flown this session: fly one, or skip the session")
+        self._close_session()
+        self.save()
+
+    def abandon(self) -> None:
+        """Give up the rest of the mission. Delivered cargo is still paid; the rest
+        goes back to the market. Closes an open session."""
+        if not self.mission:
+            raise RuntimeError("no accepted mission")
+        e, ms, af = self.e, self.mission, self._airframe()
+        for x in ms["legs"]:
+            if x["flown_day"] is None:
+                for j in x["jobs"]:
+                    e.jobs.setdefault((x["o"], x["d"]), []).append(dict(j, expire_day=max(j["expire_day"], e.day)))
+        if ms["block_hours"]:
+            e.finish_mission(af, ms["block_hours"])
+        e.reputation += e.p["reputation"]["per_empty_session"]
+        if self.session_open:
+            flown_now = self._session()["legs"]
+            self._close_session()
+            if not flown_now:                       # _close_session already charged the empty session
+                e.reputation -= e.p["reputation"]["per_empty_session"]
+        self.mission = None
         self.save()

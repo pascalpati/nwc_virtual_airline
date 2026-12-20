@@ -131,7 +131,7 @@ def session_options(e: Economy, airframe: Optional[str] = None, max_legs: int = 
                     cands.append((Mission(af, [Leg(af.location, x)]), PLAN_AHEAD_DISCOUNT * future))
         mine = []
         for m, outlook in cands:
-            res = e.evaluate(m)
+            res = e.evaluate(m, per_leg_cap=True)        # legs may be flown in different sessions
             if res is None or (not m.charter and res.profit <= 0 and m.legs[0].payload_kg <= 0 < res.payload_kg):
                 continue
             mine.append((m, mission_dict(e, m, res, outlook)))
@@ -178,6 +178,8 @@ def custom_mission(e: Economy, airframe: str, dests: list[str]) -> tuple[Optiona
         return None, None, f"{af.name} is in maintenance until company day {af.available_day}"
     if not dests:
         return None, None, "choose at least one destination"
+    if len(dests) > e.p["session"]["max_legs"]:
+        return None, None, f"a mission has at most {e.p['session']['max_legs']} legs, positioning included"
     legs, here, taken = [], af.location, set()
     for d in dests:
         if d not in e.w.airports:
@@ -192,13 +194,43 @@ def custom_mission(e: Economy, airframe: str, dests: list[str]) -> tuple[Optiona
         legs.append(leg)
         here = d
     m = Mission(af, legs)
-    res = e.evaluate(m)
+    res = e.evaluate(m, per_leg_cap=True)
     if res is None:
-        return None, None, ("out of range, over an airport limit, or over the session's "
+        return None, None, ("out of range, over an airport limit, or a leg over "
                             f"{e.p['session']['max_block_hours']} block hours")
     d = mission_dict(e, m, res)
     _add_ferry(e, m, d)
     return m, d, ""
+
+
+def mission_view(co) -> Optional[dict]:
+    """The accepted mission for the board: legs flown and to fly, and what the
+    next leg costs (or why it can't be flown now)."""
+    ms = co.mission
+    if not ms:
+        return None
+    e = co.e
+    af = next(a for a in e.airframes if a.name == ms["airframe"])
+    nxt = co.next_leg()
+    res, why = co.leg_check()
+    legs = []
+    for i, x in enumerate(ms["legs"]):
+        s = e.w.leg_static(af.code, x["o"], x["d"])
+        legs.append({"o": x["o"], "d": x["d"], "nm": round(e.w.nm(x["o"], x["d"])), "block_hours": round(s["bh"], 2),
+                     "payload_kg": round(x["payload_kg"]), "revenue_usd": round(x["revenue_usd"]),
+                     "jobs": [{"cargo_type": j["cargo_type"], "weight_kg": j["weight_kg"]} for j in x["jobs"]],
+                     "kind": "charter" if ms["charter"] and x["payload_kg"] > 0 else ("cargo" if x["payload_kg"] > 0 else "ferry"),
+                     "flown_day": x["flown_day"], "profit": x["profit"], "next": i == nxt})
+    sess = ms["session"] if ms["session"]["day"] == e.day else {"legs": [], "block_hours": 0.0}
+    return {"airframe": af.name, "code": af.code, "location": af.location, "accepted_day": ms["accepted_day"],
+            "charter": ms["charter"]["customer"] if ms["charter"] else None, "legs": legs,
+            "route": " → ".join([ms["legs"][0]["o"]] + [x["d"] for x in ms["legs"]]),
+            "estimate_profit": ms["estimate"]["profit"],
+            "profit_so_far": sum(x["profit"] or 0 for x in ms["legs"]),
+            "session_legs": len(sess["legs"]), "session_block_hours": round(sess["block_hours"], 2),
+            "max_block_hours": e.p["session"]["max_block_hours"],
+            "next": nxt, "next_profit": round(res.profit) if res else None,
+            "next_cash_cost": round(res.cash_cost) if res else None, "next_blocked": why}
 
 
 # ── board ────────────────────────────────────────────────────────────────────

@@ -3,8 +3,9 @@
 Shows the saved company (data/company/nwc_company.json, todo 13.2) on a map:
 where every pool aircraft is parked, which airports have open cargo, the
 charter pop-ups, and the best missions for this session. Start a session,
-pick a mission (or build your own legs) and fly it; the session settles with
-estimated block hours and fuel until manual entry (13.4) or the flight
+pick a mission (or build your own legs) and accept it: its cargo is frozen
+and you fly it leg by leg, in this session or later ones. Each leg settles
+with estimated block hours and fuel until manual entry (13.4) or the flight
 listener (Task 14) provide the actuals.
 
     python visualisation/dispatch_board.py              # http://127.0.0.1:8766
@@ -26,7 +27,8 @@ sys.path.insert(0, str(ROOT))
 
 from flask import Flask, jsonify, request, send_file  # noqa: E402
 
-from src.economy.dispatch import board, custom_mission, session_options  # noqa: E402
+from src.economy.dispatch import board, custom_mission, mission_view, session_options  # noqa: E402
+from src.economy.engine import Leg, Mission  # noqa: E402
 from src.economy.engine import World  # noqa: E402
 from src.economy.state import SAVE_FILE, Company  # noqa: E402
 
@@ -57,6 +59,11 @@ def _error(msg: str, code: int = 400):
     return jsonify({"error": msg}), code
 
 
+def _board() -> dict:
+    """The board plus the accepted mission, if any."""
+    return dict(board(co().e, co().session_open), mission=mission_view(co()))
+
+
 @app.get("/")
 def page():
     name = STATE.get("name", "NWC")
@@ -71,12 +78,14 @@ def page():
 @app.get("/api/board")
 def api_board():
     with LOCK:
-        return jsonify(board(co().e, co().session_open))
+        return jsonify(_board())
 
 
 @app.get("/api/options")
 def api_options():
     with LOCK:
+        if co().mission:                         # one mission at a time
+            return jsonify({"options": []})
         airframe = request.args.get("airframe") or None
         per = 8 if airframe else 4
         pairs = session_options(co().e, airframe=airframe, per_airframe=per)
@@ -87,6 +96,8 @@ def api_options():
 def api_custom():
     body = request.get_json(force=True)
     with LOCK:
+        if co().mission:
+            return _error("finish or abandon the mission you have accepted first")
         m, d, err = custom_mission(co().e, body.get("airframe", ""), [x.strip().upper() for x in body.get("dests", []) if x.strip()])
         if err:
             return _error(err)
@@ -135,7 +146,15 @@ def api_simbrief():
     from src.integrations.simbrief_client import dispatch_url_for, generate_plan_for
     body = request.get_json(force=True)
     with LOCK:                                   # read the mission, then let go:
-        m = STATE["options"].get(body.get("id", ""))   # SimBrief can take a while
+        if body.get("active"):                   # SimBrief can take a while
+            ms = co().mission
+            if not ms:
+                return _error("no accepted mission")
+            af = next(a for a in co().e.airframes if a.name == ms["airframe"])
+            m = Mission(af, [Leg(x["o"], x["d"], x["jobs"], x["payload_kg"])
+                             for x in ms["legs"] if x["flown_day"] is None])
+        else:
+            m = STATE["options"].get(body.get("id", ""))
         if m is None:
             return _error("this option is out of date; refresh the options")
         try:
@@ -167,22 +186,55 @@ def api_start():
             co().start_session()
         except RuntimeError as ex:
             return _error(str(ex))
-        return jsonify(board(co().e, co().session_open))
+        return jsonify(_board())
 
 
-@app.post("/api/fly")
-def api_fly():
+@app.post("/api/accept")
+def api_accept():
+    """Accept a mission: hire the aircraft, freeze its cargo; fly it leg by leg."""
     body = request.get_json(force=True)
     with LOCK:
         m = STATE["options"].get(body.get("id", ""))
         if m is None or STATE["options_day"] != (co().e.day, co().session_open):
             return _error("this option is out of date; refresh the options")
         try:
-            res = co().fly(m)
+            co().accept(m)
         except (RuntimeError, ValueError) as ex:
             return _error(str(ex))
         STATE["options"] = {}
-        return jsonify({"profit": round(res.profit), "board": board(co().e, co().session_open)})
+        return jsonify(_board())
+
+
+@app.post("/api/leg")
+def api_leg():
+    """Settle the accepted mission's next leg (estimated block hours and fuel)."""
+    with LOCK:
+        try:
+            res, done = co().fly_leg()
+        except (RuntimeError, ValueError) as ex:
+            return _error(str(ex))
+        return jsonify({"profit": round(res.profit), "done": done, "board": _board()})
+
+
+@app.post("/api/session/end")
+def api_end():
+    with LOCK:
+        try:
+            co().end_session()
+        except RuntimeError as ex:
+            return _error(str(ex))
+        return jsonify(_board())
+
+
+@app.post("/api/abandon")
+def api_abandon():
+    with LOCK:
+        try:
+            co().abandon()
+        except RuntimeError as ex:
+            return _error(str(ex))
+        STATE["options"] = {}
+        return jsonify(_board())
 
 
 @app.post("/api/skip")
@@ -192,7 +244,7 @@ def api_skip():
             co().skip()
         except RuntimeError as ex:
             return _error(str(ex))
-        return jsonify(board(co().e, co().session_open))
+        return jsonify(_board())
 
 
 def confirm_replace(save: Path, world, yes: bool) -> bool:

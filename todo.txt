@@ -465,7 +465,12 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
             Typical day 3-5 green options (was 1-2; days with none 30 % ->
             ~10 %); careful play +10-17 % a year. visualisation/
             daily_options.py measures the daily view; see docs/economy_design.md.
-  13.4 [ ] Manual flight entry to settle a session (actual block time,
+  13.3f [x] Missions flown over several sessions (2026-12-20): Accept freezes
+            the cargo; each leg settles when flown ("Leg N flown"); up to
+            3 legs, 14 block hours per session; the aircraft waits for free;
+            Abandon returns unflown cargo (-0.5 reputation). Board only: the
+            simulated players still fly a mission in one session.
+  13.4 [ ] Manual flight entry to settle a leg (actual block time,
             fuel) Idea: fill the planned block time
             and fuel from the SimBrief OFP (fetch_ofp). Until the flight listener (Task 14) is working.
   13.5 [ ] Reputation from flying quality: apply the Task 14 flight score
