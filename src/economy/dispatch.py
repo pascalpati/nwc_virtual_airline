@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from src.economy.engine import Economy, Leg, Mission, Result
+from src.economy.engine import Economy, Leg, Mission, Result, _best_load
 from src.economy.policies import (
     PLAN_AHEAD_DISCOUNT, _best_single_leg_profit, _cargo_options, _charter_options,
 )
@@ -20,52 +20,70 @@ from src.economy.policies import (
 
 # ── serialisation ────────────────────────────────────────────────────────────
 
-_ELEV = lambda ap: f"{ap['elevation_ft']:,} ft elevation" if ap.get("elevation_ft") else ""
+_ELEV = lambda ap: f"{ap['elevation_ft']:,} ft" if ap.get("elevation_ft") else ""
 
 
-def cap_reason(e: Economy, code: str, o: str, d: str) -> tuple[str, str]:
-    """(full reason, short tag) for what caps the payload on o→d, or ("", "")
-    when the aircraft's structural maximum (MZFW − OEW) is the limit."""
+def limit_cause(e: Economy, code: str, o: str, d: str) -> str:
+    """Short cause of the leg's payload limit ("" if it is the aircraft's
+    structural maximum), e.g. "Bogotá runway at 8,361 ft"."""
     c = e.w.capacity_info(code, o, d, e.today)
     why = c.get("limited_by")
+    if why == "landing":
+        return "landing weight (reserve fuel on board)"
+    if why == "takeoff":
+        return f"take-off weight for {e.w.nm(o, d):,.0f} nm"
+    if why == "tank":
+        return f"fuel tanks for {e.w.nm(o, d):,.0f} nm"
+    if why in ("airport_takeoff", "airport_landing"):
+        ap = e.w.airports[o if why == "airport_takeoff" else d]
+        city = ap.get("city") or ap["icao"]
+        if why == "airport_landing":
+            return f"{city} landing runway at {_ELEV(ap)}"
+        what = {"runway": "runway", "climb": "climb" + (" over terrain" if ap.get("terrain_limited") else ""),
+                "tyre_speed": "tyre-speed limit"}.get(c.get("tow_limited_by"), "take-off")
+        return f"{city} {what} at {_ELEV(ap)}"
+    return ""
+
+
+def _cargo_note(e: Economy, code: str, leg: Leg, cap: float) -> dict:
+    """What a cargo leg leaves on the ground, and why:
+    kind "all"   — everything on offer on the route is loaded
+         "limit" — the leg's payload limit (below the aircraft's structural
+                   maximum) left cargo behind that would otherwise fit
+         "fit"   — the rest doesn't fit with what is loaded"""
+    offered = e.jobs.get((leg.o, leg.d), [])
+    offered_kg = sum(j["weight_kg"] for j in offered)
+    left = max(0.0, offered_kg - leg.payload_kg)
+    out = {"offered_kg": round(offered_kg), "left_kg": round(left)}
+    if left < 1:
+        return {**out, "note_kind": "all", "note": f"All the cargo on offer on this route · room for {cap / 1000:.1f} t",
+                "tag": "all cargo on offer"}
     spec = e.w.spec_by_code[code]
     structural = float(spec["mzfw_kg"]) - float(spec["oew_kg"])
-    if not why or why == "structural":
-        return "", ""
-    plane = f"aircraft max {structural / 1000:.1f} t"
-    if why == "landing":
-        return (f"Capped by landing weight: reserve and contingency fuel are still on board at "
-                f"landing ({plane})", "landing weight")
-    if why == "takeoff":
-        return (f"Capped by take-off weight: fuel for {e.w.nm(o, d):,.0f} nm ({plane})", "range")
-    if why == "tank":
-        return f"Capped by fuel tank capacity for {e.w.nm(o, d):,.0f} nm ({plane})", "fuel tanks"
-    ap = e.w.airports[o if why == "airport_takeoff" else d]
-    city = ap.get("city") or ap["icao"]
-    if why == "airport_takeoff":
-        factor = {"runway": f"{ap.get('longest_runway_ft', 0):,} ft runway at {_ELEV(ap)}",
-                  "climb": "climb performance" + (" over high terrain" if ap.get("terrain_limited") else "")
-                           + f" at {_ELEV(ap)}",
-                  "tyre_speed": f"tyre speed limit at {_ELEV(ap)}"}.get(c.get("tow_limited_by"), _ELEV(ap))
-        short = {"runway": "runway", "climb": "climb", "tyre_speed": "tyre speed"}.get(c.get("tow_limited_by"), "take-off")
-        return f"Capped by take-off at {city} ({ap['icao']}): {factor} ({plane})", f"{city} {short}"
-    return (f"Capped by landing at {city} ({ap['icao']}): {ap.get('longest_runway_ft', 0):,} ft runway "
-            f"at {_ELEV(ap)} ({plane})", f"{city} landing")
+    cause = limit_cause(e, code, leg.o, leg.d)
+    could = sum(j["weight_kg"] for j in _best_load(offered, structural)) if cause else 0
+    if cause and could > leg.payload_kg + 1:
+        return {**out, "note_kind": "limit",
+                "note": f"{left / 1000:.1f} t left behind: max {cap / 1000:.1f} t here, {cause}",
+                "tag": f"{left / 1000:.1f} t left ({cause.split(' at ')[0].split(' (')[0]})"}
+    return {**out, "note_kind": "fit",
+            "note": f"{left / 1000:.1f} t left behind: won't fit with the rest (max {cap / 1000:.1f} t"
+                    + (f", {cause.split(' (')[0]}" if cause else "") + ")",
+            "tag": f"{left / 1000:.1f} t left"}
 
 
 def _leg_dict(e: Economy, code: str, leg: Leg, charter: Optional[dict]) -> dict:
     s = e.w.leg_static(code, leg.o, leg.d)
     cap, _ = e.w.capacity(code, leg.o, leg.d, e.today)
-    reason, short = cap_reason(e, code, leg.o, leg.d)
     jobs = [{"cargo_type": j["cargo_type"], "weight_kg": j["weight_kg"],
              "revenue_usd": round(j["revenue_usd"] * e.market), "expire_day": j["expire_day"]}
             for j in leg.jobs]
     return {"o": leg.o, "d": leg.d, "nm": round(s["nm"]), "block_hours": round(s["bh"], 2),
             "payload_kg": round(leg.payload_kg), "capacity_kg": round(cap),
-            "cap_reason": reason, "cap_short": short,
             "load_pct": round(100 * leg.payload_kg / cap) if cap else 0,
             "revenue_usd": round(leg.revenue * e.market), "jobs": jobs,
-            "kind": "charter" if charter and leg.payload_kg > 0 else ("cargo" if leg.payload_kg > 0 else "ferry")}
+            "kind": "charter" if charter and leg.payload_kg > 0 else ("cargo" if leg.payload_kg > 0 else "ferry"),
+            **(_cargo_note(e, code, leg, cap) if leg.payload_kg > 0 and not charter else {})}
 
 
 def mission_dict(e: Economy, m: Mission, res: Result, outlook: float = 0.0) -> dict:

@@ -189,12 +189,12 @@ function card(o){
       : `<span class="muted">load ${o.load_pct}%${capTag(o)} · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}${o.ferry_profit==null?'':` · empty ${kusd(o.ferry_profit)}`}</span>`;
   return `<div class="card" id="c-${o.id}" onclick="selectOpt('${o.id}')">
    <div class="top"><div><span class="route">${o.route}</span><span class="tag k-${o.kind}">${o.kind}</span></div><div class="profit ${o.profit>=0?'pos':'neg'}">${usd(o.profit)}</div></div>
-   <div class="top"><span class="muted">${o.airframe} · ${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} BH</span>${extra}</div>
+   <div class="top"><span class="muted">${o.airframe} · ${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} h block</span>${extra}</div>
    <div class="detail hidden" id="d-${o.id}">
     ${o.charter?`<div><b>${o.charter.customer}</b> charter, fixed price ${usd(o.charter.price)}</div>`:''}
-    <table>${o.legs.map((l,i)=>`<tr><td>Leg ${i+1}</td><td>${l.o}→${l.d}</td><td class="muted">${l.nm} nm · ${l.block_hours.toFixed(1)} BH</td><td class="num">${l.kind==='ferry'?'empty':(l.payload_kg/1000).toFixed(1)+' t of '+(l.capacity_kg/1000).toFixed(1)+' t max'}</td><td class="num">${l.kind==='cargo'?kusd(l.revenue_usd):''}</td></tr>`
+    <table>${o.legs.map((l,i)=>`<tr><td>Leg ${i+1}</td><td>${l.o}→${l.d}</td><td class="muted">${l.nm} nm · ${l.block_hours.toFixed(1)} h</td><td class="num">${l.kind==='ferry'?'empty':(l.payload_kg/1000).toFixed(1)+' t loaded'}</td><td class="num">${l.kind==='cargo'?kusd(l.revenue_usd):''}</td></tr>`
       + (l.jobs.length?`<tr><td></td><td colspan="4" class="muted">${summJobs(l.jobs)}</td></tr>`:'')
-      + (l.cap_reason&&l.kind!=='ferry'?`<tr><td></td><td colspan="4" class="cap">${l.cap_reason}</td></tr>`:'')).join('')}</table>
+      + (l.note?`<tr><td></td><td colspan="4" class="${l.note_kind==='limit'?'cap':'muted'}">${l.note_kind==='limit'?'⚠ ':''}${l.note}</td></tr>`:'')).join('')}</table>
     <table style="margin-top:4px"><tr><td>Revenue</td><td class="num">${usd(o.revenue)}</td><td>Hire</td><td class="num">${usd(-o.hire)}</td><td>Fuel</td><td class="num">${usd(-o.fuel)}</td></tr>
      <tr><td>Fees</td><td class="num">${usd(-o.fees)}</td><td>Commission</td><td class="num">${usd(-o.commission)}</td><td>Insurance</td><td class="num">${usd(-o.insurance)}</td></tr>
      <tr><td colspan="6" class="muted">Paid now: ${usd(o.cash_cost)} (hire, fuel, fees, insurance). Revenue is paid in 14 company days.</td></tr></table>
@@ -205,7 +205,12 @@ function card(o){
     <div class="sb" id="sb-${o.id}" onclick="event.stopPropagation()"></div>
    </div></div>`;
 }
-function capTag(o){ const l=o.legs.find(l=>l.kind!=='ferry'&&l.cap_short); return l?` (max ${(l.capacity_kg/1000).toFixed(1)} t: ${l.cap_short})`:''; }
+function capTag(o){
+  const ls=o.legs.filter(l=>l.note); if(!ls.length) return '';
+  const lim=ls.find(l=>l.note_kind==='limit'), left=ls.reduce((s,l)=>s+l.left_kg,0);
+  if(lim) return ` · <span class="cap">${lim.tag}</span>`;
+  return left>=1000 ? ` · ${(left/1000).toFixed(1)} t left` : left>0 ? ` · ${ls.find(l=>l.left_kg).tag}` : ' · all cargo on offer';
+}
 function summJobs(js){ const c={}; js.forEach(j=>{c[j.cargo_type]=(c[j.cargo_type]||0)+1}); return js.length+' job(s): '+Object.entries(c).map(([k,v])=>`${v}× ${k}`).join(', '); }
 
 let OPTS={};
