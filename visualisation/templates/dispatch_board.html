@@ -48,8 +48,10 @@
 .sb{margin-top:6px;font-size:12px;line-height:1.6}.sb a{color:#4ea3e0}
 </style></head><body>
 <div id="map"></div>
-<div class="legend"><b>Routes and aircraft</b> (click to show/hide routes):<span id="legchips"></span>
- <br>Line colour = largest type allowed on the route · dots = aircraft parked (count) · circles = open cargo today · purple dashed = charter offer</div>
+<div class="legend"><b>Routes and aircraft</b> (click a type to show/hide its routes):<span id="legchips"></span>
+ <br><span class="sw" style="background:var(--good)"></span>a profitable option flies this route today · <span class="sw" style="background:#5b6670"></span>no profit today
+ <br>Dots = aircraft parked (count) · circles = open cargo today · purple dashed = charter offer
+ <br>Click a route or airport to list only its options; close the card or click the map to see all.</div>
 <div id="toast"></div>
 <aside>
  <header>
@@ -86,6 +88,7 @@ function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.di
 const map = L.map('map',{worldCopyJump:true,zoomSnap:.5}).setView([35,10],2.5);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
   {attribution:'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',maxZoom:16}).addTo(map);
+map.createPane('routes').style.zIndex=350;          // under airports and aircraft (overlay pane is 400)
 const netLayer = L.layerGroup().addTo(map), apLayer = L.layerGroup().addTo(map), chLayer = L.layerGroup().addTo(map),
       acLayer = L.layerGroup().addTo(map), selLayer = L.layerGroup().addTo(map);
 
@@ -109,7 +112,9 @@ function drawMap(){
     const rad = a.value>0 ? 4+Math.sqrt(a.value)/28 : 3;
     const m = L.circleMarker([a.lat,a.lon],{radius:Math.min(rad,26),color:a.value>0?'#9fb3c2':'#4a5964',weight:1,fillColor:a.value>0?'#8fa3b3':'#2a343c',fillOpacity:a.value>0?.28:.6}).addTo(apLayer);
     m.bindTooltip(`${a.icao}${a.value>0?' · '+kusd(a.value)+' open':''}`);
-    m.bindPopup(()=>airportPopup(a, acAt[a.icao]||[]));
+    m.bindPopup(()=>airportPopup(a, acAt[a.icao]||[]))
+     .on('popupopen',()=>setFilter({label:a.icao, test:o=>o.legs.some(l=>l.o===a.icao||l.d===a.icao)}))
+     .on('popupclose',()=>setFilter(null));
   });
   Object.entries(acAt).forEach(([icao, list])=>{
     const a=AP[icao]; if(!a) return;
@@ -129,14 +134,31 @@ function drawNetwork(){
   const pairs={};
   B.airports.forEach(a=>Object.entries(a.routes).forEach(([d,ts])=>{ if(!AP[d]) return;
     const k=[a.icao,d].sort().join('-'); const p=(pairs[k] ||= {a:a.icao,b:d,types:new Set()}); ts.forEach(t=>p.types.add(t)); }));
-  Object.values(pairs).forEach(p=>{
+  const best=routeProfit();
+  const ordered=Object.values(pairs).sort((x,y)=>(best[pairKey(x.a,x.b)]>0)-(best[pairKey(y.a,y.b)]>0));   // green on top
+  ordered.forEach(p=>{
     const shown=TYPES.filter(t=>p.types.has(t)&&ROUTE_ON.has(t)); if(!shown.length) return;
-    L.polyline(gc(AP[p.a],AP[p.b]),{color:css(TYPE_COL[shown[0]]),weight:2,opacity:.75})
-      .bindTooltip(`${p.a}–${p.b} · ${TYPES.filter(t=>p.types.has(t)).map(t=>TYPE_NAME[t]).join(', ')}`,{sticky:true}).addTo(netLayer);
+    const k=pairKey(p.a,p.b), b=best[k], good=b>0, line=gc(AP[p.a],AP[p.b]);
+    L.polyline(line,{pane:'routes',color:good?css('--good'):'#5b6670',weight:good?2.5:1.5,opacity:good?.9:.6,interactive:false}).addTo(netLayer);
+    L.polyline(line,{pane:'routes',color:'#000',weight:12,opacity:0})            // wide invisible line: easier to click
+      .bindTooltip(`${p.a}–${p.b} · ${TYPES.filter(t=>p.types.has(t)).map(t=>TYPE_NAME[t]).join(', ')}${b==null?'':` · best option ${kusd(b)}`}`,{sticky:true})
+      .bindPopup(()=>routePopup(p, b))
+      .on('popupopen',()=>setFilter({label:`${p.a}–${p.b}`, test:o=>o.legs.some(l=>pairKey(l.o,l.d)===k)}))
+      .on('popupclose',()=>setFilter(null))
+      .addTo(netLayer);
   });
-  $('#legchips').innerHTML=TYPES.map(t=>`<span class="chip ${ROUTE_ON.has(t)?'':'off'}" onclick="toggleType('${t}')"><span class="sw" style="background:${css(TYPE_COL[t])}"></span>${TYPE_NAME[t]}</span>`).join('');
+  $('#legchips').innerHTML=TYPES.map(t=>`<span class="chip ${ROUTE_ON.has(t)?'':'off'}" onclick="toggleType('${t}')"><span class="acdot" style="background:${css(TYPE_COL[t])};margin-right:4px">&nbsp;</span>${TYPE_NAME[t]}</span>`).join('');
 }
 function toggleType(t){ ROUTE_ON.has(t)?ROUTE_ON.delete(t):ROUTE_ON.add(t); drawNetwork(); }
+const pairKey=(a,b)=>[a,b].sort().join('-');
+function routeProfit(){            // best listed option's profit for each route its legs fly
+  const best={}; ALL.forEach(o=>o.legs.forEach(l=>{ const k=pairKey(l.o,l.d); if(best[k]==null||o.profit>best[k]) best[k]=o.profit; })); return best;
+}
+function routePopup(p, b){
+  const n=ALL.filter(o=>o.legs.some(l=>pairKey(l.o,l.d)===pairKey(p.a,p.b))).length;
+  return `<b>${p.a}–${p.b}</b><br><span class="muted">${TYPES.filter(t=>p.types.has(t)).map(t=>TYPE_NAME[t]).join(', ')}</span>`
+    + `<div style="margin-top:6px">${n?`${n} option(s) fly this route · best <span class="${b>0?'pos':'neg'}">${kusd(b)}</span>`:'No option flies this route today.'}</div>`;
+}
 
 function airportPopup(a, acs){
   let h=`<b>${a.icao}</b> ${a.name}<br><span class="muted">${a.city||''} · ${a.role||''}</span>`;
@@ -213,7 +235,7 @@ function capTag(o){
 }
 function summJobs(js){ const c={}; js.forEach(j=>{c[j.cargo_type]=(c[j.cargo_type]||0)+1}); return js.length+' job(s): '+Object.entries(c).map(([k,v])=>`${v}× ${k}`).join(', '); }
 
-let OPTS={};
+let OPTS={}, ALL=[], FILTER=null;
 function selectOpt(id){
   document.querySelectorAll('.card.sel').forEach(e=>{e.classList.remove('sel'); e.querySelector('.detail').classList.add('hidden');});
   if(selected===id){ selected=null; drawSelection(null); return; }
@@ -227,8 +249,18 @@ function listOptions(target, opts, empty){
 async function loadBest(){
   $('#p-best').innerHTML='<div class="muted">Working out the best missions…</div>';
   const {options}=await api('/api/options');
-  listOptions($('#p-best'), options, B.company.session_open ? 'Nothing can be flown this session.' : 'No open cargo yet: start a session.');
-  $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${B.company.session_open?`All aircraft, up to 4 missions each, best first: ${options.length} in total, scroll for more. "Empty" is what the same legs cost flown without cargo. Click one to see it on the map.`:'Preview of today\'s options. Start a session to fly; new cargo will appear.'}</div>`);
+  ALL=options; drawNetwork(); showBest();
+}
+function setFilter(f){ FILTER=f; showTab('best'); showBest(); }
+function showBest(){
+  const opts=FILTER?ALL.filter(FILTER.test):ALL;
+  listOptions($('#p-best'), opts, FILTER ? `No option flies through ${FILTER.label} today.`
+    : B.company.session_open ? 'Nothing can be flown this session.' : 'No open cargo yet: start a session.');
+  const intro = FILTER ? `Options through <b>${FILTER.label}</b>: ${opts.length} of ${ALL.length}. <a href="#" onclick="map.closePopup();return false">Show all</a>`
+    : B.company.session_open ? `All aircraft, up to 4 missions each, best first: ${ALL.length} in total, scroll for more. "Empty" is what the same legs cost flown without cargo. Click one to see it on the map.`
+    : 'Preview of today\'s options. Start a session to fly; new cargo will appear.';
+  $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${intro}</div>`);
+  if(selected && OPTS[selected] && $('#c-'+selected)){ $('#c-'+selected).classList.add('sel'); $('#d-'+selected).classList.remove('hidden'); }
 }
 
 function drawFleet(){
@@ -273,7 +305,7 @@ function showTab(t){
 document.querySelectorAll('#tabs div').forEach(d=>d.onclick=()=>showTab(d.dataset.t));
 
 function render(board){
-  B=board; AP=Object.fromEntries(B.airports.map(a=>[a.icao,a])); OPTS={}; selected=null; selLayer.clearLayers();
+  B=board; AP=Object.fromEntries(B.airports.map(a=>[a.icao,a])); OPTS={}; ALL=[]; FILTER=null; selected=null; selLayer.clearLayers(); map.closePopup();
   drawHeader(); drawMap(); drawFleet(); drawLog(); loadBest();
 }
 async function startSession(){ try{ render(await api('/api/session/start',{})); toast('Session open: new cargo and offers are in.'); }catch(e){ toast(e.message); } }
