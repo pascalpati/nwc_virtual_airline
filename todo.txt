@@ -439,8 +439,21 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
             src/economy/dispatch.py. Flights settle with estimates.
             Still open: choosing individual jobs by hand; more than two
             custom legs in the page (the API accepts any number).
+  13.3a [x] Plan in SimBrief from the dispatch board (2026-12-20): per-leg
+            plans from the JSON IDs (no Neo4j), generated with the Navigraph
+            login or as a pre-filled SimBrief form. Cloud board: form only
+            until the rotating Navigraph token has a home (Secret Manager or
+            the save bucket); needs image v2.
+  13.3b [x] Weights match SimBrief (2026-12-20): a live OFP (737 ENGM-EKCH)
+            planned 21,962 kg where the board offered 23,144. fleet.json now
+            copies OEW/MZFW/MTOW/MLW/fuel capacity from each SimBrief profile
+            (737 OEW +851 kg, RJ100 MZFW/MLW -0.9 t, MD-11 MTOW -2.3 t /
+            MLW -4.5 t), and payload_range.py carries SimBrief-like fuel at
+            landing: 30-min final + ~1 h alternate + contingency (5 %, min
+            15 min), so short legs are MLW-limited as in SimBrief.
   13.4 [ ] Manual flight entry to settle a session (actual block time,
-            fuel) until the flight listener (Task 14) is working.
+            fuel) Idea: fill the planned block time
+            and fuel from the SimBrief OFP (fetch_ofp). Until the flight listener (Task 14) is working.
   13.5 [ ] Reputation from flying quality: apply the Task 14 flight score
             (docs/economy_design.md 3.5) to reputation, hard-landing
             inspections, damage charges and the partner's hire rate.

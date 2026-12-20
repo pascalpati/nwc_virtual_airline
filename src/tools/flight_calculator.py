@@ -106,7 +106,7 @@ def _tiered_yield(origin_country: Optional[str], dest_country: Optional[str],
 # ── Fuel / operating cost constants ──────────────────────────────────────────
 
 FUEL_PRICE_USD_PER_KG: float = 0.70  # Global fallback (used if airport price unavailable)
-RESERVE_HRS:          float = 0.75  # 45-min ICAO final reserve (alternate + holding)
+RESERVE_HRS:          float = 1.5   # final reserve + alternate (same as payload_range.py)
 
 # Typical cruise speed per airframe ICAO code (knots true airspeed)
 CRUISE_SPEED_KT: dict[str, int] = {
@@ -376,7 +376,7 @@ def max_payload_kg(
              mtow_kg − oew_kg − trip_fuel_kg − reserve_fuel_kg
          Aircraft must not exceed MTOW at brake release.
          trip_fuel    = fuel_burn_kg_hr × block_hrs
-         reserve_fuel = fuel_burn_kg_hr × RESERVE_HRS  (45-min ICAO final reserve)
+         reserve_fuel = fuel_burn_kg_hr × RESERVE_HRS  (final reserve + alternate)
          block_hrs    = distance_nm / cruise_speed_kt + 0.5
 
       2. MLW limit (landing weight):

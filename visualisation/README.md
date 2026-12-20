@@ -55,6 +55,17 @@ How to play a session:
    empty.
 4. **Skip session** closes the day without flying (−0.5 reputation).
 
+**Plan in SimBrief** (on an opened mission) plans every leg with the
+aircraft's SimBrief profile, NWC callsign and the board's cargo in kg
+(0 passengers; ferry legs empty):
+- with a Navigraph login in `.env` (`NAVIGRAPH_*`, set up once with
+  `python scripts/_navigraph_device_auth.py`) SimBrief generates the plans
+  and the board links each briefing;
+- without one, e.g. on the cloud board, it links SimBrief's dispatch form,
+  pre-filled: check it and press **Generate** while signed in to SimBrief.
+Weight rules (raw kg under KGS, `pax=0`, `manualpayload`) are documented in
+`src/integrations/simbrief_client.py`.
+
 On the map: coloured dots are parked aircraft (number of each type), grey
 circles are airports sized by today's open cargo value, purple dashed lines
 are charter offers, and the selected mission is drawn bold (dashed white =

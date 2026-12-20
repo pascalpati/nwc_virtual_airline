@@ -89,6 +89,73 @@ def api_custom():
         return jsonify({"option": _remember([(m, d)])[0]})
 
 
+# ── SimBrief ────────────────────────────────────────────────────────────────
+# With a Navigraph login (NAVIGRAPH_* in .env, see scripts/_navigraph_device_auth.py)
+# the board asks SimBrief to generate each leg's plan and links the briefings.
+# Without one (the cloud board) it links SimBrief's dispatch form, pre-filled:
+# press Generate there while signed in to SimBrief. Weights: see the notes in
+# src/integrations/simbrief_client.py (raw kg, pax=0, manualpayload).
+_NAVIGRAPH: dict = {"auth": None, "checked": False}
+
+
+def _navigraph_auth():
+    """One NavigraphAuth per process: Navigraph rotates the refresh token on
+    every use, so a fresh object built from the (cached) settings would reuse
+    a spent token after the first refresh."""
+    if not _NAVIGRAPH["checked"]:
+        _NAVIGRAPH["checked"] = True
+        try:
+            from src.config.secrets import secrets
+            if secrets.NAVIGRAPH_CLIENT_ID and secrets.NAVIGRAPH_REFRESH_TOKEN:
+                from src.integrations.navigraph_auth import NavigraphAuth
+                _NAVIGRAPH["auth"] = NavigraphAuth.from_secrets()
+        except Exception as ex:  # no settings at all: form mode
+            print(f"SimBrief: no Navigraph login ({ex.__class__.__name__}); using the dispatch form")
+    return _NAVIGRAPH["auth"]
+
+
+def _simbrief_legs(m) -> list[dict]:
+    """Per-leg SimBrief request data for a mission (cargo kg, IDs)."""
+    from src.integrations.simbrief_client import route_ids
+    airport_ids = {icao: a.get("airport_id") for icao, a in co().e.w.airports.items()}
+    out = []
+    for leg in m.legs:
+        sb, ids = route_ids(leg.o, leg.d, m.airframe.spec, airport_ids)
+        out.append({"o": leg.o, "d": leg.d, "cargo_kg": int(round(leg.payload_kg)),
+                    "sb": sb, "ids": ids})
+    return out
+
+
+@app.post("/api/simbrief")
+def api_simbrief():
+    from src.integrations.simbrief_client import dispatch_url_for, generate_plan_for
+    body = request.get_json(force=True)
+    with LOCK:                                   # read the mission, then let go:
+        m = STATE["options"].get(body.get("id", ""))   # SimBrief can take a while
+        if m is None:
+            return _error("this option is out of date; refresh the options")
+        try:
+            legs = _simbrief_legs(m)
+        except ValueError as ex:
+            return _error(str(ex))
+
+    auth = None if body.get("mode") == "form" else _navigraph_auth()
+    mode, note, out = ("generated" if auth else "form"), "", []
+    for leg in legs:
+        common = {"o": leg["o"], "d": leg["d"], "cargo_kg": leg["cargo_kg"],
+                  "callsign": leg["ids"]["callsign"], "static_id": leg["ids"]["static_id"]}
+        if mode == "generated":
+            try:
+                url, _ = generate_plan_for(leg["o"], leg["d"], leg["sb"], leg["ids"], leg["cargo_kg"], auth)
+                out.append({**common, "url": url, "mode": "generated"})
+                continue
+            except Exception as ex:              # fall back to the form for this and later legs
+                mode, note = "form", f"SimBrief generate failed ({ex}); use the pre-filled forms instead."
+        url, _ = dispatch_url_for(leg["o"], leg["d"], leg["sb"], leg["ids"], leg["cargo_kg"])
+        out.append({**common, "url": url, "mode": "form"})
+    return jsonify({"airframe": m.airframe.name, "legs": out, "note": note})
+
+
 @app.post("/api/session/start")
 def api_start():
     with LOCK:

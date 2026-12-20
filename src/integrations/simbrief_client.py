@@ -22,6 +22,19 @@ Public API
 
   derive_identifiers(orig_id, dest_id, fleet_id) -> dict
       Pure helper: compute fltnum / callsign / static_id strings.
+
+  route_ids(orig, dest, fleet_entry, airport_ids) -> (sb_profile_id, ids)
+  generate_plan_for(orig, dest, sb, ids, cargo_kg, auth) -> (url, ids)
+  dispatch_url_for(orig, dest, sb, ids, cargo_kg) -> (url, ids)
+      The same, without Neo4j: the IDs come from data/fleet.json and
+      data/airports.json (used by the dispatch board).
+
+Cargo weights (the bug that was fixed here, see the LFBO->EIDW debug
+scripts): SimBrief once received cargo in thousands (round(kg / 1000)) and
+the OFP showed ~192 kg of freight. Under units=KGS every weight parameter is
+in raw kilograms. Freighter profiles may also keep a default passenger load,
+so pax=0 and manualpayload=<cargo> are always sent. Never change one of
+these three without re-checking an OFP.
 """
 from __future__ import annotations
 
@@ -88,6 +101,27 @@ def _lookup_route(orig_icao: str, dest_icao: str, aircraft_name: str, gc) -> tup
     return sb, ids
 
 
+def route_ids(orig_icao: str, dest_icao: str, fleet_entry: dict,
+              airport_ids: dict[str, int]) -> tuple[str, dict]:
+    """IDs for a leg from the JSON data: (sb_profile_id, identifiers).
+
+    fleet_entry is the aircraft's data/fleet.json entry; airport_ids maps
+    ICAO -> airport_id from data/airports.json. Raises ValueError when a
+    piece is missing (the same rule as the Neo4j lookup).
+    """
+    sb = fleet_entry.get("simbrief_profile_id")
+    fleet_id = fleet_entry.get("fleet_id")
+    name = fleet_entry.get("name", "?")
+    if not sb:
+        raise ValueError(f"Aircraft '{name}' has no simbrief_profile_id")
+    if not fleet_id:
+        raise ValueError(f"Aircraft '{name}' has no fleet_id")
+    for icao in (orig_icao, dest_icao):
+        if airport_ids.get(icao) is None:
+            raise ValueError(f"Airport {icao} has no airport_id")
+    return sb, derive_identifiers(airport_ids[orig_icao], airport_ids[dest_icao], fleet_id)
+
+
 def _plan_params(orig_icao: str, dest_icao: str, sb: str, ids: dict, cargo_kg: int) -> dict:
     """Return the core parameter dict shared by dispatch URL and plan/generate.
 
@@ -137,6 +171,12 @@ def generate_plan(
     Raises RuntimeError on SimBrief API errors.
     """
     sb, ids = _lookup_route(orig_icao, dest_icao, aircraft_name, gc)
+    return generate_plan_for(orig_icao, dest_icao, sb, ids, cargo_kg, auth)
+
+
+def generate_plan_for(orig_icao: str, dest_icao: str, sb: str, ids: dict,
+                      cargo_kg: int, auth) -> tuple[str, dict]:
+    """generate_plan() with the IDs already known (see route_ids())."""
     params  = _plan_params(orig_icao, dest_icao, sb, ids, cargo_kg)
 
     token   = auth.get_access_token()
@@ -166,6 +206,13 @@ def build_dispatch_url(
     Returns (url, identifiers_dict).
     """
     sb, ids = _lookup_route(orig_icao, dest_icao, aircraft_name, gc)
+    return dispatch_url_for(orig_icao, dest_icao, sb, ids, cargo_kg)
+
+
+def dispatch_url_for(orig_icao: str, dest_icao: str, sb: str, ids: dict,
+                     cargo_kg: int) -> tuple[str, dict]:
+    """SimBrief's dispatch form, pre-filled; the user clicks Generate there
+    while signed in to SimBrief. Needs no Navigraph token."""
     params  = {**_plan_params(orig_icao, dest_icao, sb, ids, cargo_kg), "etops": "0"}
     url     = DISPATCH_BASE + "?" + urllib.parse.urlencode(params)
     return url, {**ids, "simbrief_profile_id": sb}

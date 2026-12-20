@@ -17,10 +17,13 @@ range factor) is calibrated so the curve passes exactly through the
 published max-payload range; the rest of the curve follows from the
 weights and tank size.
 
-Fuel planning per flight:
-    reserve_kg     = fuel_burn_kg_hr × RESERVE_HRS   (alternate + 30-min hold)
-    contingency    = 5 % of trip fuel
+Fuel planning per flight (matched to SimBrief's OFPs, checked 2026-12-20):
+    reserve_kg     = fuel_burn_kg_hr × RESERVE_HRS   (30-min final reserve
+                     + about 1 h to the alternate)
+    contingency    = 5 % of trip fuel, at least 15 min of burn
     take-off fuel  = trip + contingency + reserve
+Reserve and contingency are still on board at landing, so on short legs the
+maximum landing weight caps the payload (SimBrief: "payload limited by MLW").
 
 A leg is only worth flying if the payload the aircraft can still carry
 pays for the flight with a margin (VIABILITY_MARGIN over break-even).
@@ -31,8 +34,9 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-RESERVE_HRS: float      = 0.75   # alternate + final reserve, in hours of burn
-CONTINGENCY: float      = 0.05   # 5 % of trip fuel
+RESERVE_HRS: float      = 1.5    # final reserve (0.5 h) + alternate (~1 h), hours of burn
+CONTINGENCY: float      = 0.05   # 5 % of trip fuel ...
+CONTINGENCY_MIN_HRS: float = 0.25  # ... but at least 15 min of burn
 VIABILITY_MARGIN: float = 1.20   # carryable payload must be ≥ 120 % of break-even
 
 
@@ -58,7 +62,8 @@ def range_factor(ac: dict) -> Optional[float]:
     cap = ac.get("fuel_capacity_kg")
     if cap and mtow - mzfw > cap:
         tow = mzfw + cap                      # tank-limited at max payload
-    trip = (tow - mzfw - res) / (1 + CONTINGENCY)
+    trip = min((tow - mzfw - res) / (1 + CONTINGENCY),          # 5 % contingency
+               tow - mzfw - res - burn * CONTINGENCY_MIN_HRS)   # or the 15-min floor
     if trip <= 0:
         return None
     return r1 / math.log(tow / (tow - trip))
@@ -83,20 +88,26 @@ def payload_at(ac: dict, distance_nm: float,
     if ldw_limit_kg:
         mlw = min(mlw, float(ldw_limit_kg)) if mlw else float(ldw_limit_kg)
     cap = float(ac.get("fuel_capacity_kg") or 0)
-    res = _reserve_kg(float(ac["fuel_burn_kg_hr"]))
-
+    burn = float(ac["fuel_burn_kg_hr"])
     f = 1 - math.exp(-max(distance_nm, 0) / k)       # trip fuel / take-off weight
-    g = 1 - (1 + CONTINGENCY) * f                    # (ZFW + reserve) / take-off weight
-    if g <= 0:
-        return 0
 
-    limits = [mzfw,                                  # structural
-              mtow * g - res]                        # take-off weight
-    if cap:                                          # tank size
-        limits.append((cap - res) * g / ((1 + CONTINGENCY) * f) - res if f > 0 else mzfw)
-    if mlw:                                          # landing weight
-        limits.append(mlw * g / (1 - f) - res)
-    return max(0, int(min(limits) - oew))
+    def max_zfw(cont: float, res: float) -> float:
+        """Contingency as a fraction `cont` of trip fuel, plus fixed fuel `res`."""
+        g = 1 - (1 + cont) * f                       # (ZFW + fixed fuel) / take-off weight
+        if g <= 0:
+            return 0.0
+        limits = [mzfw,                              # structural
+                  mtow * g - res]                    # take-off weight
+        if cap:                                      # tank size
+            limits.append((cap - res) * g / ((1 + cont) * f) - res if f > 0 else mzfw)
+        if mlw:                                      # landing weight (reserve + contingency
+            limits.append(mlw * g / (1 - f) - res)   # are still on board)
+        return min(limits)
+
+    # contingency = max(5 % of trip, 15 min of burn): the larger one limits more
+    res = _reserve_kg(burn)
+    zfw = min(max_zfw(CONTINGENCY, res), max_zfw(0.0, res + burn * CONTINGENCY_MIN_HRS))
+    return max(0, int(zfw - oew))
 
 
 def curve_points(ac: dict) -> Optional[dict]:

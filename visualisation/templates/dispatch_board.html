@@ -44,6 +44,7 @@
  .legend .chip:hover{background:#26313a} .legend .chip.off{opacity:.3}
  #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:999;padding:8px 14px;border-radius:7px;background:#22303a;border:1px solid #33434f;display:none}
  svg text{fill:var(--muted);font-size:10px}
+.sb{margin-top:6px;font-size:12px;line-height:1.6}.sb a{color:#4ea3e0}
 </style></head><body>
 <div id="map"></div>
 <div class="legend"><b>Routes and aircraft</b> (click to show/hide routes):<span id="legchips"></span>
@@ -196,7 +197,9 @@ function card(o){
      <tr><td>Fees</td><td class="num">${usd(-o.fees)}</td><td>Commission</td><td class="num">${usd(-o.commission)}</td><td>Insurance</td><td class="num">${usd(-o.insurance)}</td></tr>
      <tr><td colspan="6" class="muted">Paid now: ${usd(o.cash_cost)} (hire, fuel, fees, insurance). Revenue is paid in 14 company days.</td></tr></table>
     <div class="row" style="margin-top:6px"><span class="muted">${!open?'Start a session to fly.':!o.affordable?'Not enough cash and credit.':''}</span>
-     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();fly('${o.id}')">Fly this (settle with estimates)</button></div>
+     <span><button onclick="event.stopPropagation();simbrief('${o.id}')">Plan in SimBrief</button>
+     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();fly('${o.id}')">Fly this (settle with estimates)</button></span></div>
+    <div class="sb" id="sb-${o.id}" onclick="event.stopPropagation()"></div>
    </div></div>`;
 }
 function summJobs(js){ const c={}; js.forEach(j=>{c[j.cargo_type]=(c[j.cargo_type]||0)+1}); return js.length+' job(s): '+Object.entries(c).map(([k,v])=>`${v}× ${k}`).join(', '); }
@@ -267,6 +270,18 @@ function render(board){
 async function startSession(){ try{ render(await api('/api/session/start',{})); toast('Session open: new cargo and offers are in.'); }catch(e){ toast(e.message); } }
 async function skipSession(){ if(!confirm('Close this session without flying? Reputation drops slightly (−0.5).')) return;
   try{ render(await api('/api/skip',{})); }catch(e){ toast(e.message); } }
+async function simbrief(id){
+  const box=$('#sb-'+id), o=OPTS[id];
+  box.innerHTML=`<span class="muted">Asking SimBrief for ${o.legs.length} plan(s)… this can take up to a minute per leg.</span>`;
+  try{
+    const r=await api('/api/simbrief',{id});
+    const gen=r.legs.some(l=>l.mode==='generated');
+    box.innerHTML=(r.note?`<div class="neg">${r.note}</div>`:'')
+      + `<div class="muted">${gen?'Plans generated in SimBrief: open each briefing.':'Open each pre-filled SimBrief form, check it and press Generate (signed in to SimBrief).'}</div>`
+      + r.legs.map((l,i)=>`<div>Leg ${i+1} ${l.o}→${l.d} · ${l.cargo_kg?(l.cargo_kg/1000).toFixed(1)+' t cargo':'empty (ferry)'} · ${l.callsign} ·
+          <a href="${l.url}" target="_blank" rel="noopener">${l.mode==='generated'?'briefing':'SimBrief form'} ↗</a></div>`).join('');
+  }catch(e){ box.innerHTML=`<span class="neg">${e.message}</span>`; }
+}
 async function fly(id){
   const o=OPTS[id]; if(!confirm(`Fly ${o.route} with ${o.airframe}?\nPaid now: ${usd(o.cash_cost)}. Expected profit ${usd(o.profit)}.`)) return;
   try{ const r=await api('/api/fly',{id}); render(r.board); toast(`Flown and settled: ${usd(r.profit)}. Session closed.`, 5000); }catch(e){ toast(e.message); }
