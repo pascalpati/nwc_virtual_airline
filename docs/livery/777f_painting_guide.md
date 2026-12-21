@@ -1,6 +1,6 @@
 # Painting Breaker on the PMDG 777F
 
-Approved design: [breaker_v7.png](breaker_v7.png) (revision 7). Measurements: [breaker_777f_template.png](breaker_777f_template.png).
+Approved design: [breaker_design.png](breaker_design.png). Measurements: [breaker_777f_template.png](breaker_777f_template.png).
 Keep the template open beside the toolkit. Menu names come from the MSFS Livery Toolkit documentation.
 
 All distances are metres aft of the nose and metres above the belly (the lowest point of the straight fuselage).
@@ -17,7 +17,7 @@ All distances are metres aft of the nose and metres above the belly (the lowest 
 
 ## 1. Create the livery
 
-1. Create a project for the PMDG 777F, then add a livery called `NWC New Wave Cargo 777F B01`.
+1. Create a project for the PMDG 777F, then add a livery called `NWC New Wave Cargo 777F T2-NWB`.
 2. Select the textures `77F1_A`, `77F2_A`, `77F3_A`, `77TAIL_A` and `77ENG_A`.
 3. Select **Add livery**, then **Extract the aircraft's textures**.
 
@@ -59,41 +59,48 @@ Two things matter most:
 
 ## 4. Add the emblems
 
-Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
+All the artwork is in the [decals](decals) folder. Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
 
 | Where | File | Width | Centre |
 |---|---|---|---|
-| Fin, left side | `nwc_emblem_left.svg` | 6.47 m | 56.6 m aft, 9.5 m up |
-| Fin, right side | `nwc_emblem_right.svg` | 6.47 m | 56.6 m aft, 9.5 m up |
-| Left engine, outer side | `nwc_emblem_left.svg` | 3.38 m | 22.9 m aft, 0.4 m up |
-| Right engine, outer side | `nwc_emblem_right.svg` | 3.38 m | 22.9 m aft, 0.4 m up |
+| Fin, left side | `decals/nwc_emblem_left.svg` | 6.47 m | 56.6 m aft, 9.5 m up |
+| Fin, right side | `decals/nwc_emblem_right.svg` | 6.47 m | 56.6 m aft, 9.5 m up |
+| Left engine, outer side | `decals/nwc_emblem_left.svg` | 3.38 m | 22.9 m aft, 0.4 m up |
+| Right engine, outer side | `decals/nwc_emblem_right.svg` | 3.38 m | 22.9 m aft, 0.4 m up |
 
 - On the fin, select both the fin and the rudder under **Part scope**, so the emblem crosses the hinge.
 - Check the gaps on the fin: about 38 cm to the leading edge, 30 cm to the trailing edge and 88 cm to the bottom of the fin. If the emblem touches an edge, move it before you resize it.
 - On the engine, centre it on the navy part of the cowling, not counting the metal lip. Under **Part scope**, keep only that engine, so the emblem can't also land on the fuselage behind it.
 - Give the emblems and all lettering a higher **Draw order** than 5.
 
-## 5. Add the lettering
+## 5. Add the lettering and the flag
 
-Use **Add mesh decal... > Add text**.
+These are SVG files too, so you don't need any fonts. Place them with **From image...**, as you did the emblems. The width sets the size.
 
-| Text | Font | Letter height | Colour | Baseline |
-|---|---|---|---|---|
-| NEW WAVE | Segoe UI Black, italic | 124 cm | Navy | 3.5 m up |
-| CARGO | Segoe UI Black, italic | 124 cm | Teal | 3.5 m up |
-| NWC-B01 | Segoe UI Black | 50 cm | White | 3.9 m up |
+| What | File | Width | Centre, both sides |
+|---|---|---|---|
+| Title | `decals/nwc_title.svg` | 17.02 m | 18.46 m aft, 4.12 m up |
+| T2-NWB, with 777F below | `decals/nwc_777f_registration.svg` | 3.10 m | 48.75 m aft, 3.85 m up |
+| Name, Funafuti | `decals/nwc_777f_name.svg` | 1.57 m | 2.76 m aft, 2.86 m up |
+| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 1.36 m | 8.69 m aft, 4.12 m up |
+| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 1.36 m | 8.69 m aft, 4.12 m up |
 
-Where each text starts and ends, metres aft of the nose. On the right side you read from the tail towards the nose, so the text starts at the larger number:
+- The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
+- The flag has a file for each side, because the pole side always faces the nose.
+- The registration is white, so it's hard to see in a file preview. It shows up on the navy.
+- Funafuti is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 
-| Text | Left side | Right side |
-|---|---|---|
-| NEW WAVE | 9.9 to 20.1 | 26.9 to 16.8 |
-| CARGO | 20.7 to 26.9 | 16.2 to 9.9 |
-| NWC-B01 | 47.2 to 50.7 | 50.7 to 47.2 |
+Two more aren't on the template, so place them by eye:
 
-- If the font list has no italic, use **Skew** to lean the letters.
-- For the right side, use **Copy to other side**, don't flip the text, then move each word to its place in the table.
-- `NWC-B01` is a placeholder. Use your real registration if you have one.
+| What | File | Width | Where |
+|---|---|---|---|
+| T2-NWB | `decals/nwc_777f_registration_wing.svg` | 6.19 m | Under the left wing only, centred about 22 m out from the fuselage centre line |
+| B01 | `decals/nwc_777f_nose_gear.svg` | 0.68 m | Nose gear doors, both sides |
+
+- Under the wing, the tops of the letters point towards the front edge of the wing. Keep the text clear of the flaps and the flap fairings.
+- If the nose gear doors are too small for the code, make it smaller. Don't let it cross an edge.
+
+For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 50 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 28 cm.
 
 ## 6. Check, compile and fly
 

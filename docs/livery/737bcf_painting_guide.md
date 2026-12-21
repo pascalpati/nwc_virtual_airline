@@ -1,6 +1,6 @@
 # Painting Breaker on the PMDG 737-800BCF
 
-Approved design: [breaker_v7.png](breaker_v7.png) (revision 7). Measurements: [breaker_737bcf_template.png](breaker_737bcf_template.png).
+Approved design: [breaker_design.png](breaker_design.png). Measurements: [breaker_737bcf_template.png](breaker_737bcf_template.png).
 Keep the template open beside the toolkit. Menu names come from the MSFS Livery Toolkit documentation.
 
 All distances are metres aft of the nose and metres above the belly (the lowest point of the straight fuselage).
@@ -17,7 +17,7 @@ All distances are metres aft of the nose and metres above the belly (the lowest 
 
 ## 1. Create the livery
 
-1. Create a project for the PMDG 737-800BCF, then add a livery called `NWC New Wave Cargo 737-800BCF T11`.
+1. Create a project for the PMDG 737-800BCF, then add a livery called `NWC New Wave Cargo 737-800BCF T2-NWT`.
 2. Select the textures `PMDG_NG3_F1`, `PMDG_NG3_F2`, `PMDG_NG3_F3`, `PMDG_NG3_TAIL` and `PMDG_NG3_ENG` (each ends in `_ALBD`).
 3. Select **Add livery**, then **Extract the aircraft's textures**.
 
@@ -66,41 +66,48 @@ Two things matter most:
 
 ## 4. Add the emblems
 
-Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
+All the artwork is in the [decals](decals) folder. Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
 
 | Where | File | Width | Centre |
 |---|---|---|---|
-| Fin, left side | `nwc_emblem_left.svg` | 4.41 m | 35.3 m aft, 6.5 m up |
-| Fin, right side | `nwc_emblem_right.svg` | 4.41 m | 35.3 m aft, 6.5 m up |
-| Left engine, outer side | `nwc_emblem_left.svg` | 1.77 m | 15.5 m aft, 0.3 m up |
-| Right engine, outer side | `nwc_emblem_right.svg` | 1.77 m | 15.5 m aft, 0.3 m up |
+| Fin, left side | `decals/nwc_emblem_left.svg` | 4.41 m | 35.3 m aft, 6.5 m up |
+| Fin, right side | `decals/nwc_emblem_right.svg` | 4.41 m | 35.3 m aft, 6.5 m up |
+| Left engine, outer side | `decals/nwc_emblem_left.svg` | 1.77 m | 15.5 m aft, 0.3 m up |
+| Right engine, outer side | `decals/nwc_emblem_right.svg` | 1.77 m | 15.5 m aft, 0.3 m up |
 
 - On the fin, select both the fin and the rudder under **Part scope**, so the emblem crosses the hinge.
 - Check the gaps on the fin: about 15 cm to the leading edge, 32 cm to the trailing edge and 80 cm to the bottom of the fin. If the emblem touches an edge, move it before you resize it.
 - On the engine, centre it on the navy part of the cowling, not counting the metal lip. Under **Part scope**, keep only that engine, so the emblem can't also land on the fuselage behind it.
 - Give the emblems and all lettering a higher **Draw order** than 5.
 
-## 5. Add the lettering
+## 5. Add the lettering and the flag
 
-Use **Add mesh decal... > Add text**.
+These are SVG files too, so you don't need any fonts. Place them with **From image...**, as you did the emblems. The width sets the size.
 
-| Text | Font | Letter height | Colour | Baseline |
-|---|---|---|---|---|
-| NEW WAVE | Segoe UI Black, italic | 80 cm | Navy | 2.3 m up |
-| CARGO | Segoe UI Black, italic | 80 cm | Teal | 2.3 m up |
-| NWC-T11 | Segoe UI Black | 32 cm | White | 2.5 m up |
+| What | File | Width | Centre, both sides |
+|---|---|---|---|
+| Title | `decals/nwc_title.svg` | 11.02 m | 11.94 m aft, 2.67 m up |
+| T2-NWT, with 737-800BCF below | `decals/nwc_737bcf_registration.svg` | 1.98 m | 27.56 m aft, 2.49 m up |
+| Name, Nanumea | `decals/nwc_737bcf_name.svg` | 1.18 m | 3.07 m aft, 1.94 m up |
+| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 0.88 m | 5.63 m aft, 2.67 m up |
+| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 0.88 m | 5.63 m aft, 2.67 m up |
 
-Where each text starts and ends, metres aft of the nose. On the right side you read from the tail towards the nose, so the text starts at the larger number:
+- The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
+- The flag has a file for each side, because the pole side always faces the nose.
+- The registration is white, so it's hard to see in a file preview. It shows up on the navy.
+- Nanumea is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 
-| Text | Left side | Right side |
-|---|---|---|
-| NEW WAVE | 6.4 to 13.0 | 17.5 to 10.9 |
-| CARGO | 13.4 to 17.5 | 10.5 to 6.4 |
-| NWC-T11 | 26.6 to 28.7 | 28.7 to 26.6 |
+Two more aren't on the template, so place them by eye:
 
-- If the font list has no italic, use **Skew** to lean the letters.
-- For the right side, use **Copy to other side**, don't flip the text, then move each word to its place in the table.
-- `NWC-T11` is a placeholder. Use your real registration if you have one.
+| What | File | Width | Where |
+|---|---|---|---|
+| T2-NWT | `decals/nwc_737bcf_registration_wing.svg` | 3.96 m | Under the left wing only, centred about 11 m out from the fuselage centre line |
+| T11 | `decals/nwc_737bcf_nose_gear.svg` | 0.41 m | Nose gear doors, both sides |
+
+- Under the wing, the tops of the letters point towards the front edge of the wing. Keep the text clear of the flaps and the flap fairings.
+- If the nose gear doors are too small for the code, make it smaller. Don't let it cross an edge.
+
+For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 32 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 18 cm.
 
 ## 6. Check, compile and fly
 

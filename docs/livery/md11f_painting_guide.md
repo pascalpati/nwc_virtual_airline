@@ -1,6 +1,6 @@
 # Painting Breaker on the TFDi MD-11F
 
-Approved design: [breaker_v7.png](breaker_v7.png) (revision 7). Measurements: [breaker_md11f_template.png](breaker_md11f_template.png).
+Approved design: [breaker_design.png](breaker_design.png). Measurements: [breaker_md11f_template.png](breaker_md11f_template.png).
 Keep the template open beside the toolkit. Menu names come from the MSFS Livery Toolkit documentation.
 
 All distances are metres aft of the nose and metres above the belly (the lowest point of the straight fuselage).
@@ -17,7 +17,7 @@ All distances are metres aft of the nose and metres above the belly (the lowest 
 
 ## 1. Create the livery
 
-1. Create a project for the TFDi MD-11F, then add a livery called `NWC New Wave Cargo MD-11F M11`.
+1. Create a project for the TFDi MD-11F, then add a livery called `NWC New Wave Cargo MD-11F T2-NWM`.
 2. Select the textures `TF_MD11_FUSE1_F`, `TF_MD11_FUSE2_F`, `TF_MD11_FUSE3_F`, `TF_MD11_TAIL_GE`, `TF_MD11_NACELLES_GE` and `TF_MD11_WINGS_MAIN` (each ends in `_ALBD`).
 3. Select **Add livery**, then **Extract the aircraft's textures**.
 
@@ -65,41 +65,48 @@ Two things matter most:
 
 ## 4. Add the emblems
 
-Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
+All the artwork is in the [decals](decals) folder. Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
 
 | Where | File | Width | Centre |
 |---|---|---|---|
-| Fin, left side | `nwc_emblem_left.svg` | 4.79 m | 55.0 m aft, 11.7 m up |
-| Fin, right side | `nwc_emblem_right.svg` | 4.79 m | 55.0 m aft, 11.7 m up |
-| Left engine, outer side | `nwc_emblem_left.svg` | 2.35 m | 25.6 m aft, 0.1 m up |
-| Right engine, outer side | `nwc_emblem_right.svg` | 2.35 m | 25.6 m aft, 0.1 m up |
+| Fin, left side | `decals/nwc_emblem_left.svg` | 4.79 m | 55.0 m aft, 11.7 m up |
+| Fin, right side | `decals/nwc_emblem_right.svg` | 4.79 m | 55.0 m aft, 11.7 m up |
+| Left engine, outer side | `decals/nwc_emblem_left.svg` | 2.35 m | 25.6 m aft, 0.1 m up |
+| Right engine, outer side | `decals/nwc_emblem_right.svg` | 2.35 m | 25.6 m aft, 0.1 m up |
 
 - On the fin, select both the fin and the rudder under **Part scope**, so the emblem crosses the hinge.
 - Check the gaps on the fin: about 27 cm to the leading edge, 15 cm to the trailing edge and 20 cm to the bottom of the fin. If the emblem touches an edge, move it before you resize it.
 - On the engine, centre it on the navy part of the cowling, not counting the metal lip. Under **Part scope**, keep only that engine, so the emblem can't also land on the fuselage behind it.
 - Give the emblems and all lettering a higher **Draw order** than 5.
 
-## 5. Add the lettering
+## 5. Add the lettering and the flag
 
-Use **Add mesh decal... > Add text**.
+These are SVG files too, so you don't need any fonts. Place them with **From image...**, as you did the emblems. The width sets the size.
 
-| Text | Font | Letter height | Colour | Baseline |
-|---|---|---|---|---|
-| NEW WAVE | Segoe UI Black, italic | 121 cm | Navy | 3.4 m up |
-| CARGO | Segoe UI Black, italic | 121 cm | Teal | 3.4 m up |
-| NWC-M11 | Segoe UI Black | 48 cm | White | 3.8 m up |
+| What | File | Width | Centre, both sides |
+|---|---|---|---|
+| Title | `decals/nwc_title.svg` | 16.56 m | 17.96 m aft, 4.01 m up |
+| T2-NWM, with MD-11F below | `decals/nwc_md11f_registration.svg` | 3.19 m | 48.14 m aft, 3.74 m up |
+| Name, Vaitupu | `decals/nwc_md11f_name.svg` | 1.40 m | 2.98 m aft, 2.78 m up |
+| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 1.33 m | 8.46 m aft, 4.01 m up |
+| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 1.33 m | 8.46 m aft, 4.01 m up |
 
-Where each text starts and ends, metres aft of the nose. On the right side you read from the tail towards the nose, so the text starts at the larger number:
+- The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
+- The flag has a file for each side, because the pole side always faces the nose.
+- The registration is white, so it's hard to see in a file preview. It shows up on the navy.
+- Vaitupu is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 
-| Text | Left side | Right side |
-|---|---|---|
-| NEW WAVE | 9.7 to 19.6 | 26.2 to 16.3 |
-| CARGO | 20.1 to 26.2 | 15.8 to 9.7 |
-| NWC-M11 | 46.5 to 50.1 | 50.1 to 46.5 |
+Two more aren't on the template, so place them by eye:
 
-- If the font list has no italic, use **Skew** to lean the letters.
-- For the right side, use **Copy to other side**, don't flip the text, then move each word to its place in the table.
-- `NWC-M11` is a placeholder. Use your real registration if you have one.
+| What | File | Width | Where |
+|---|---|---|---|
+| T2-NWM | `decals/nwc_md11f_registration_wing.svg` | 6.37 m | Under the left wing only, centred about 18 m out from the fuselage centre line |
+| M11 | `decals/nwc_md11f_nose_gear.svg` | 0.73 m | Nose gear doors, both sides |
+
+- Under the wing, the tops of the letters point towards the front edge of the wing. Keep the text clear of the flaps and the flap fairings.
+- If the nose gear doors are too small for the code, make it smaller. Don't let it cross an edge.
+
+For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 48 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 27 cm.
 
 ## 6. Check, compile and fly
 
