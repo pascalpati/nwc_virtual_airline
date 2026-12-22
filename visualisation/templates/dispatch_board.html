@@ -62,6 +62,7 @@
  </header>
  <div id="banner"></div>
  <div id="charters"></div>
+ <div id="nav"></div>
  <div class="tabs" id="tabs"><div data-t="best" class="on">Best options</div><div data-t="fleet">Aircraft</div><div data-t="log">History</div></div>
  <div class="pane" id="p-best"></div>
  <div class="pane hidden" id="p-fleet"></div>
@@ -359,6 +360,7 @@ async function simbrief(id){
       + r.legs.map((l,i)=>`<div>Leg ${i+1} ${l.o}→${l.d} · ${l.cargo_kg?(l.cargo_kg/1000).toFixed(1)+' t cargo':'empty (ferry)'} · ${l.callsign} ·
           <a href="${l.url}" target="_blank" rel="noopener">${l.mode==='generated'?'briefing':'SimBrief form'} ↗</a></div>`).join('');
   }catch(e){ box.innerHTML=`<span class="neg">${e.message}</span>`; }
+  navLoad();                                   // a refused login shows the sign-in again
 }
 async function accept(id){
   const o=OPTS[id];
@@ -378,5 +380,27 @@ async function abandonMission(){
   if(!confirm('Abandon the rest of this mission?\nDelivered cargo is still paid. The unflown cargo goes back to the market, reputation drops a little, and an open session closes.')) return;
   try{ render(await api('/api/abandon',{})); toast('Mission abandoned.'); }catch(e){ toast(e.message); }
 }
+// ── Navigraph sign-in (cloud board only; the local board uses .env) ─────────
+let NAV=null, NAV_POLL=null;
+function drawNav(){
+  const n=NAV, el=$('#nav'); if(!n||!n.cloud||n.signed_in){ el.innerHTML=''; return; }
+  el.innerHTML = `<div class="banner">${
+    n.pending ? `<b>Navigraph sign-in:</b> <a href="${n.pending.url}" target="_blank" rel="noopener">open Navigraph's sign-in page ↗</a>
+        and approve NWC${n.pending.user_code?` (code <b>${n.pending.user_code}</b>)`:''}. This page checks every few seconds.`
+    : !n.configured ? `SimBrief plans open as pre-filled forms. To generate them here, add the Navigraph client ID and secret to Secret Manager (infra/gcp/README.md), then sign in.
+        <button onclick="navStart()">Sign in to Navigraph</button>`
+    : `SimBrief plans open as pre-filled forms. Sign in to Navigraph so this board can generate them. <button onclick="navStart()">Sign in to Navigraph</button>`
+  }${n.error?`<div class="neg">${n.error}</div>`:''}</div>`;
+}
+async function navLoad(){ try{ NAV=await api('/api/navigraph'); drawNav(); }catch(e){} }
+async function navStart(){
+  try{ NAV=await api('/api/navigraph/start',{}); drawNav(); }catch(e){ toast(e.message, 8000); return; }
+  clearInterval(NAV_POLL);
+  NAV_POLL=setInterval(async()=>{
+    try{ NAV=await api('/api/navigraph/poll',{}); drawNav(); }catch(e){ NAV&&(NAV.error=e.message); }
+    if(!NAV||!NAV.pending){ clearInterval(NAV_POLL); if(NAV&&NAV.signed_in) toast('Signed in to Navigraph: SimBrief plans are generated here now.', 6000); }
+  }, 5000);
+}
 api('/api/board').then(render).catch(e=>toast(e.message, 10000));
+navLoad();
 </script></body></html>

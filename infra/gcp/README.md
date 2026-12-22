@@ -20,7 +20,7 @@ the cloud through configuration:
 | Cloud Run jobs `nwc-cargo-cycle`, `nwc-expiry`, `nwc-cargo-agent`, `nwc-flight-agent` | the old Lambda handlers | a few minutes of CPU a day |
 | Cloud Scheduler (optional) | expiry daily, both agents every 6 h | 3 jobs per billing account are free; exactly 3 are scheduled |
 | Cloud Storage bucket `<project>-nwc-company` | company save, with old versions as backups | 5 GB free in us-central1/us-east1/us-west1 |
-| Secret Manager: 4 secrets | Anthropic key, Neo4j URI/user/password | 6 active versions free |
+| Secret Manager: 6 secrets | Anthropic key, Neo4j URI/user/password; the board's Navigraph client and login | 6 active versions free (one each) |
 | Billing budget (optional) | e-mail at 50/90/100 % of `budget_amount` (in the billing account's currency) | free; it warns, it does not stop spending |
 
 The board is **private**: nobody on the internet can open it (the repository
@@ -114,6 +114,31 @@ them at this project once:
 ```powershell
 gcloud auth application-default set-quota-project nwc-virtual-airline
 ```
+
+### 4a. Navigraph sign-in for SimBrief plans (optional)
+
+Without it the cloud board opens SimBrief's dispatch form pre-filled, and you
+press Generate there. With it the board generates the plans itself, like the
+local board. The cloud board has **its own Navigraph login**, separate from
+the one in your local `.env`: Navigraph replaces the refresh token on every
+use, so the two boards can't share one.
+
+1. Put the Navigraph client ID and secret (the same ones as in your `.env`)
+   into the secret `nwc-navigraph-client`, as JSON, in the Cloud Console:
+   Security > Secret Manager > `nwc-navigraph-client` > New version, value:
+
+   ```json
+   {"client_id": "...", "client_secret": "..."}
+   ```
+
+2. Open the cloud board and press **Sign in to Navigraph**. It shows a link
+   to Navigraph's own sign-in page; approve NWC there. The board stores its
+   login in `nwc-navigraph-token` itself and keeps it current: nobody copies
+   a token, and it never reaches the browser.
+
+If Navigraph ever refuses the login, the board falls back to the forms and
+shows the sign-in button again. The board may only read these two secrets,
+and add or destroy versions of `nwc-navigraph-token` (it keeps one).
 
 ### 5. The LLM agents and jobs (needs Neo4j)
 

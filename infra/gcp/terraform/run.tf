@@ -42,6 +42,14 @@ resource "google_cloud_run_v2_service" "board" {
         name  = "NWC_SAVE_FILE"
         value = "/mnt/company/nwc_company.json"
       }
+      env {
+        name  = "NWC_NAVIGRAPH_STORE" # Navigraph login in Secret Manager
+        value = "secretmanager"
+      }
+      env {
+        name  = "NWC_GCP_PROJECT"
+        value = var.project_id
+      }
       # The economy code imports the graph client, and src/config/secrets.py
       # requires these names at import time. The board never connects to
       # Neo4j, so it gets empty values instead of the real secrets.
@@ -73,7 +81,8 @@ resource "google_cloud_run_v2_service" "board" {
       }
     }
   }
-  depends_on = [google_storage_bucket_iam_member.runtime_company]
+  depends_on = [google_storage_bucket_iam_member.runtime_company,
+  google_secret_manager_secret_iam_member.runtime_navigraph_token_write]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "board_public" {

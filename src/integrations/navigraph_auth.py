@@ -17,6 +17,10 @@ Runtime (agents / tools):
     from src.integrations.navigraph_auth import NavigraphAuth
     auth = NavigraphAuth.from_secrets()
     token = auth.get_access_token()   # auto-refreshes when expired
+
+The cloud dispatch board signs in from the page instead (start_device_flow,
+then poll_device_flow) and keeps its own refresh token in Secret Manager
+(src/integrations/navigraph_store.py), passed in as `on_rotate`.
 """
 
 import base64
@@ -64,10 +68,14 @@ def _persist_refresh_token(new_token: str) -> None:
 class NavigraphAuth:
     """Holds client credentials and manages short-lived access tokens."""
 
-    def __init__(self, client_id: str, client_secret: str, refresh_token: str = ""):
+    def __init__(self, client_id: str, client_secret: str, refresh_token: str = "",
+                 on_rotate=None):
+        """on_rotate(new_refresh_token) stores each rotated token; by default
+        it is written back to .env (local development)."""
         self.client_id = client_id
         self.client_secret = client_secret
         self._refresh_token = refresh_token
+        self._on_rotate = on_rotate or _persist_refresh_token
         self._access_token: Optional[str] = None
         self._expires_at: Optional[datetime] = None
 
@@ -119,7 +127,7 @@ class NavigraphAuth:
         # picks up a stale (already-consumed) token and gets a 400.
         if "refresh_token" in data:
             self._refresh_token = data["refresh_token"]
-            _persist_refresh_token(self._refresh_token)
+            self._on_rotate(self._refresh_token)
         return self._access_token
 
     @property
@@ -143,6 +151,50 @@ def _pkce_pair() -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 # Device Flow helper (used by scripts/_navigraph_device_auth.py)
 # ---------------------------------------------------------------------------
+
+def start_device_flow(client_id: str, client_secret: str) -> dict:
+    """First half of the device flow, for a web page: ask Navigraph for a
+    device code. Returns the state to keep on the server (device_code and
+    code_verifier never go to the browser) plus the link and code to show."""
+    code_verifier, code_challenge = _pkce_pair()
+    resp = requests.post(
+        DEVICE_AUTH_URL,
+        data={"client_id": client_id, "client_secret": client_secret, "scope": SCOPES,
+              "code_challenge": code_challenge, "code_challenge_method": "S256"},
+        timeout=15,
+    )
+    if not resp.ok:
+        raise RuntimeError(f"Device auth request failed {resp.status_code}: {resp.text}")
+    auth = resp.json()
+    return {
+        "device_code": auth["device_code"], "code_verifier": code_verifier,
+        "url": auth.get("verification_uri_complete") or auth["verification_uri"],
+        "user_code": auth.get("user_code", ""),
+        "interval": auth.get("interval", 5),
+        "expires_at": time.time() + auth.get("expires_in", 300),
+    }
+
+
+def poll_device_flow(client_id: str, client_secret: str, state: dict) -> Optional[dict]:
+    """Second half: one poll. Returns the token response once approved, None
+    while still pending; raises when the code expired or was refused."""
+    if time.time() > state["expires_at"]:
+        raise RuntimeError("the sign-in code expired: start again")
+    tok = requests.post(
+        TOKEN_URL,
+        data={"grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+              "device_code": state["device_code"], "client_id": client_id,
+              "client_secret": client_secret, "code_verifier": state["code_verifier"],
+              "scope": SCOPES},
+        timeout=15,
+    )
+    if tok.status_code == 200:
+        return tok.json()
+    error = tok.json().get("error", "")
+    if error in ("authorization_pending", "slow_down"):
+        return None
+    raise RuntimeError(f"Navigraph sign-in failed: {error or tok.status_code}")
+
 
 def run_device_flow(client_id: str, client_secret: str) -> dict:
     """

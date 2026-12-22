@@ -105,12 +105,18 @@ def api_custom():
 
 
 # ── SimBrief ────────────────────────────────────────────────────────────────
-# With a Navigraph login (NAVIGRAPH_* in .env, see scripts/_navigraph_device_auth.py)
-# the board asks SimBrief to generate each leg's plan and links the briefings.
-# Without one (the cloud board) it links SimBrief's dispatch form, pre-filled:
-# press Generate there while signed in to SimBrief. Weights: see the notes in
-# src/integrations/simbrief_client.py (raw kg, pax=0, manualpayload).
-_NAVIGRAPH: dict = {"auth": None, "checked": False}
+# With a Navigraph login the board asks SimBrief to generate each leg's plan
+# and links the briefings. Without one it links SimBrief's dispatch form,
+# pre-filled: press Generate there while signed in to SimBrief. Weights: see
+# the notes in src/integrations/simbrief_client.py (raw kg, pax=0, manualpayload).
+#
+# The login: locally NAVIGRAPH_* in .env (scripts/_navigraph_device_auth.py).
+# On Google Cloud (NWC_NAVIGRAPH_STORE=secretmanager) the board has its own
+# login, made with "Sign in to Navigraph" on the page and kept in Secret
+# Manager (src/integrations/navigraph_store.py). The refresh token never
+# reaches the browser.
+_NAVIGRAPH: dict = {"auth": None, "checked": False, "store": None, "client": None,
+                    "pending": None, "error": ""}
 
 
 def _navigraph_auth():
@@ -120,13 +126,96 @@ def _navigraph_auth():
     if not _NAVIGRAPH["checked"]:
         _NAVIGRAPH["checked"] = True
         try:
-            from src.config.secrets import secrets
-            if secrets.NAVIGRAPH_CLIENT_ID and secrets.NAVIGRAPH_REFRESH_TOKEN:
-                from src.integrations.navigraph_auth import NavigraphAuth
-                _NAVIGRAPH["auth"] = NavigraphAuth.from_secrets()
+            from src.integrations.navigraph_auth import NavigraphAuth
+            from src.integrations.navigraph_store import SecretManagerStore
+            store = SecretManagerStore.from_env()
+            if store:                              # Google Cloud: Secret Manager
+                _NAVIGRAPH["store"] = store
+                _NAVIGRAPH["client"] = store.client()
+                _NAVIGRAPH["error"] = ""
+                token = store.token() if _NAVIGRAPH["client"] else None
+                if token:
+                    _NAVIGRAPH["auth"] = NavigraphAuth(*_NAVIGRAPH["client"], token, on_rotate=store.save_token)
+            else:
+                from src.config.secrets import secrets
+                if secrets.NAVIGRAPH_CLIENT_ID and secrets.NAVIGRAPH_REFRESH_TOKEN:
+                    _NAVIGRAPH["auth"] = NavigraphAuth.from_secrets()
         except Exception as ex:  # no settings at all: form mode
-            print(f"SimBrief: no Navigraph login ({ex.__class__.__name__}); using the dispatch form")
+            print(f"SimBrief: no Navigraph login ({ex.__class__.__name__}: {ex}); using the dispatch form")
+            if _NAVIGRAPH["store"]:                # Secret Manager trouble: show it, try again next time
+                _NAVIGRAPH["checked"], _NAVIGRAPH["error"] = False, str(ex)
     return _NAVIGRAPH["auth"]
+
+
+def _navigraph_lost(ex: Exception) -> None:
+    """Navigraph refused the login (expired or revoked): forget it, so the
+    cloud board offers the sign-in again."""
+    if "invalid_grant" in str(ex) or "400" in str(ex) or "401" in str(ex):
+        _NAVIGRAPH["auth"] = None
+
+
+def _navigraph_status() -> dict:
+    _navigraph_auth()
+    pend = _NAVIGRAPH["pending"]
+    return {"cloud": _NAVIGRAPH["store"] is not None,
+            "configured": _NAVIGRAPH["client"] is not None if _NAVIGRAPH["store"] else None,
+            "signed_in": _NAVIGRAPH["auth"] is not None,
+            "pending": {"url": pend["url"], "user_code": pend["user_code"]} if pend else None,
+            "error": _NAVIGRAPH["error"]}
+
+
+@app.get("/api/navigraph")
+def api_navigraph():
+    with LOCK:
+        return jsonify(_navigraph_status())
+
+
+@app.post("/api/navigraph/start")
+def api_navigraph_start():
+    """Start the device sign-in: the page shows Navigraph's link and code."""
+    from src.integrations.navigraph_auth import start_device_flow
+    with LOCK:
+        _navigraph_auth()
+        if not _NAVIGRAPH["store"]:
+            return _error("sign in locally with scripts/_navigraph_device_auth.py")
+        if not _NAVIGRAPH["client"]:
+            try:
+                _NAVIGRAPH["client"] = _NAVIGRAPH["store"].client()   # added since the board started?
+            except Exception as ex:
+                return _error(f"Secret Manager: {ex}")
+            if not _NAVIGRAPH["client"]:
+                return _error("add the Navigraph client ID and secret to Secret Manager first (infra/gcp/README.md)")
+        try:
+            _NAVIGRAPH["pending"] = start_device_flow(*_NAVIGRAPH["client"])
+        except Exception as ex:
+            return _error(f"Navigraph: {ex}")
+        _NAVIGRAPH["error"] = ""
+        return jsonify(_navigraph_status())
+
+
+@app.post("/api/navigraph/poll")
+def api_navigraph_poll():
+    """Check once whether the sign-in was approved; store the token if so."""
+    from src.integrations.navigraph_auth import NavigraphAuth, poll_device_flow
+    with LOCK:
+        pend, store = _NAVIGRAPH["pending"], _NAVIGRAPH["store"]
+        if not pend or not store:
+            return jsonify(_navigraph_status())
+        try:
+            tok = poll_device_flow(*_NAVIGRAPH["client"], pend)
+        except Exception as ex:
+            _NAVIGRAPH["pending"], _NAVIGRAPH["error"] = None, str(ex)
+            return jsonify(_navigraph_status())
+        if tok:
+            try:
+                store.save_token(tok["refresh_token"])
+            except Exception as ex:              # signed in, but only until the board stops
+                _NAVIGRAPH["error"] = f"the login could not be saved: {ex}"
+                print(f"Navigraph: {_NAVIGRAPH['error']}")
+            _NAVIGRAPH["auth"] = NavigraphAuth(*_NAVIGRAPH["client"], tok["refresh_token"],
+                                               on_rotate=store.save_token)
+            _NAVIGRAPH["pending"] = None
+        return jsonify(_navigraph_status())
 
 
 def _simbrief_legs(m) -> list[dict]:
@@ -173,6 +262,7 @@ def api_simbrief():
                 out.append({**common, "url": url, "mode": "generated"})
                 continue
             except Exception as ex:              # fall back to the form for this and later legs
+                _navigraph_lost(ex)
                 mode, note = "form", f"SimBrief generate failed ({ex}); use the pre-filled forms instead."
         url, _ = dispatch_url_for(leg["o"], leg["d"], leg["sb"], leg["ids"], leg["cargo_kg"])
         out.append({**common, "url": url, "mode": "form"})

@@ -76,6 +76,9 @@ How to play a session:
 4. **Skip session** closes the day without flying (−0.5 reputation). With a
    mission open, the aircraft keeps waiting.
 
+On the cloud board, SimBrief plans need the board's own Navigraph login:
+**Sign in to Navigraph** appears there until it has one (infra/gcp/README.md, 4a).
+
 **Plan in SimBrief** (on an opened mission) plans every leg with the
 aircraft's SimBrief profile, NWC callsign and the board's cargo in kg
 (0 passengers; ferry legs empty):

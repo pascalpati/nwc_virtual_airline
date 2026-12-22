@@ -15,7 +15,8 @@ locals {
   ]
   image = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.nwc.repository_id}/nwc:${var.image_tag}"
 
-  # Secret Manager: 6 active secret versions are free; these use 4.
+  # Secret Manager: 6 active secret versions are free; these use 4, and the
+  # two Navigraph secrets below one each.
   secrets = {
     ANTHROPIC_API_KEY = "nwc-anthropic-api-key"
     NEO4J_URI         = "nwc-neo4j-uri"
@@ -114,5 +115,32 @@ resource "google_secret_manager_secret_iam_member" "runtime_secrets" {
   for_each  = google_secret_manager_secret.app
   secret_id = each.value.id
   role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ── Navigraph login for the cloud board (src/integrations/navigraph_store.py)
+#    nwc-navigraph-client: {"client_id": ..., "client_secret": ...}, added by
+#    you with gcloud. nwc-navigraph-token: written only by the board (sign-in
+#    on the page, then every rotation; older versions destroyed).
+resource "google_secret_manager_secret" "navigraph" {
+  for_each  = toset(["nwc-navigraph-client", "nwc-navigraph-token"])
+  secret_id = each.value
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_navigraph_read" {
+  for_each  = google_secret_manager_secret.navigraph
+  secret_id = each.value.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# add, list and destroy versions: the token secret only
+resource "google_secret_manager_secret_iam_member" "runtime_navigraph_token_write" {
+  secret_id = google_secret_manager_secret.navigraph["nwc-navigraph-token"].id
+  role      = "roles/secretmanager.secretVersionManager"
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
