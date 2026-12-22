@@ -26,7 +26,7 @@ All distances are metres aft of the nose and metres above the belly (the lowest 
 Select all of these textures, then **Paint texture**.
 
 1. With **Fill** (G), click the fuselage pieces with white.
-2. Fill the fin, rudder, tailplane, winglets and engine cowlings in navy. Leave the metal engine lips as they are.
+2. Fill the fin, rudder, tailplane, winglets and engine cowlings in navy. Leave the metal engine lips as they are, and a bare metal strip along the leading edges: about 8 cm wide on the fin and tailplane, 5 cm on the winglets.
 3. If a fill hides panel lines or door markings you want to keep, set that layer's blend mode to **Multiply**.
 4. Select **Done**.
 
@@ -66,7 +66,11 @@ Two things matter most:
 
 ## 4. Add the emblems
 
-All the artwork is in the [decals](decals) folder. Use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**. The fin and the engines use the same artwork.
+All the artwork is in the [decals](decals) folder. The fin and the engines use the same artwork.
+
+**Fin:** paint the emblems into the fin texture. Don't put mesh decals on the fin or rudder. PMDG adds the tail as a separate part, and with decals on it the toolkit saves it in the wrong place, so the fin floats behind the aircraft in the simulator. In **Paint texture**, use **Sticker** (K), with the sticker's own **Mirror** off. Leave the sticker layer's blend mode on **Normal**: over the navy, **Multiply** would turn the emblem dark.
+
+**Engines:** use **Add mesh decal... > From image...** and set **Width (metres)** under **Placement**.
 
 | Where | File | Width | Centre |
 |---|---|---|---|
@@ -75,19 +79,20 @@ All the artwork is in the [decals](decals) folder. Use **Add mesh decal... > Fro
 | Left engine, outer side | `decals/nwc_emblem_left.svg` | 1.77 m | 15.5 m aft, 0.3 m up |
 | Right engine, outer side | `decals/nwc_emblem_right.svg` | 1.77 m | 15.5 m aft, 0.3 m up |
 
-- On the fin, select both the fin and the rudder under **Part scope**, so the emblem crosses the hinge.
+- On the fin, make sure the emblem covers both the fin and the rudder, so it crosses the hinge.
 - Check the gaps on the fin: about 15 cm to the leading edge, 32 cm to the trailing edge and 80 cm to the bottom of the fin. If the emblem touches an edge, move it before you resize it.
 - On the engine, centre it on the navy part of the cowling, not counting the metal lip. Under **Part scope**, keep only that engine, so the emblem can't also land on the fuselage behind it.
-- Give the emblems and all lettering a higher **Draw order** than 5.
+- After compiling, check that the curves look smooth on both engines. The toolkit cuts down decals that are too detailed for the part they sit on, so use the emblem files as they are: they're light enough to fit.
+- Give the engine emblems and all lettering a higher **Draw order** than 5.
 
 ## 5. Add the lettering and the flag
 
-These are SVG files too, so you don't need any fonts. Place them with **From image...**, as you did the emblems. The width sets the size.
+These are SVG files too, so you don't need any fonts. Place them with **From image...**, as you did the engine emblems. The width sets the size.
 
 | What | File | Width | Centre, both sides |
 |---|---|---|---|
 | Title | `decals/nwc_title.svg` | 11.02 m | 11.90 m aft, 2.93 m up |
-| T2-NWT, with 737-800BCF below | `decals/nwc_737bcf_registration.svg` | 1.98 m | 27.56 m aft, 2.49 m up |
+| T2-NWT, with 737-800BCF below | `decals/nwc_737bcf_registration.svg` | 1.66 m | 27.29 m aft, 2.19 m up |
 | Name, Nanumea | `decals/nwc_737bcf_name.svg` | 1.18 m | 3.07 m aft, 1.94 m up |
 | Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 0.67 m | 6.77 m aft, 1.96 m up |
 | Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 0.67 m | 6.77 m aft, 1.96 m up |
@@ -95,6 +100,7 @@ These are SVG files too, so you don't need any fonts. Place them with **From ima
 - The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
 - The flag has a file for each side, because the pole side always faces the nose.
 - The title starts 0.9 m behind the front door, and the flag sits below it, lined up with its first letter. Keep both clear of the door.
+- The registration sits behind the pink band, a little above mid-height. The bands start further forward on this aircraft, so leave a wider gap than on the others: about 1.4 m from the pink band. That keeps it in the same place relative to the tail as on the 777F and MD-11F.
 - The registration is white, so it's hard to see in a file preview. It shows up on the navy.
 - Nanumea is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 
@@ -108,11 +114,11 @@ Two more aren't on the template, so place them by eye:
 - Under the wing, the tops of the letters point towards the front edge of the wing. Keep the text clear of the flaps and the flap fairings.
 - If the nose gear doors are too small for the code, make it smaller. Don't let it cross an edge.
 
-For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 32 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 18 cm.
+For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 27 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 15 cm.
 
 ## 6. Check, compile and fly
 
 1. Turn the aircraft in 3D. Check that the bands join across the belly and roof, all emblems curl towards the tail, and all text reads correctly.
 2. Select **Check LODs** on the **Mesh decals** folder.
 3. Close MSFS, then select **Compile > Compile project**.
-4. Load the livery in MSFS, look at it by day and at dusk, and open the doors.
+4. Load the livery in MSFS, look at it by day and at dusk, and open the doors. Check that the fin sits on the fuselage.

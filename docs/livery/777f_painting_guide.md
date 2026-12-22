@@ -26,9 +26,11 @@ All distances are metres aft of the nose and metres above the belly (the lowest 
 Select all of these textures, then **Paint texture**.
 
 1. With **Fill** (G), click the fuselage pieces with white.
-2. Fill the fin, rudder, tailplane and engine cowlings in navy. Leave the metal engine lips as they are.
+2. Fill the fin, rudder, tailplane and engine cowlings in navy. Leave the metal engine lips and the metal leading edges of the fin and tailplane as they are.
 3. If a fill hides panel lines or door markings you want to keep, set that layer's blend mode to **Multiply**.
 4. Select **Done**.
+
+The paint looks too glossy with PMDG's default shine maps. The livery project uses three of its own, `77F1_C`, `77F2_C` and `77F3_C`, with the roughness from PMDG's airline liveries: about 77 on the front and rear fuselage and 40 in the middle, instead of 50 and 23. Keep them when you change the paint.
 
 ## 3. Add the sweep
 
@@ -71,6 +73,8 @@ All the artwork is in the [decals](decals) folder. Use **Add mesh decal... > Fro
 - On the fin, select both the fin and the rudder under **Part scope**, so the emblem crosses the hinge.
 - Check the gaps on the fin: about 38 cm to the leading edge, 30 cm to the trailing edge and 88 cm to the bottom of the fin. If the emblem touches an edge, move it before you resize it.
 - On the engine, centre it on the navy part of the cowling, not counting the metal lip. Under **Part scope**, keep only that engine, so the emblem can't also land on the fuselage behind it.
+- Keep the engine emblems as mesh decals. The outer side of one engine shares its texture with the inner side of the other, so a painted emblem would also show next to the fuselage.
+- After compiling, check that the curves look smooth on both engines. The toolkit cuts down decals that are too detailed for the part they sit on, so use the emblem files as they are: they're light enough to fit.
 - Give the emblems and all lettering a higher **Draw order** than 5.
 
 ## 5. Add the lettering and the flag
@@ -80,7 +84,7 @@ These are SVG files too, so you don't need any fonts. Place them with **From ima
 | What | File | Width | Centre, both sides |
 |---|---|---|---|
 | Title | `decals/nwc_title.svg` | 17.02 m | 17.26 m aft, 4.54 m up |
-| T2-NWB, with 777F below | `decals/nwc_777f_registration.svg` | 3.10 m | 48.75 m aft, 3.85 m up |
+| T2-NWB, with 777F below | `decals/nwc_777f_registration.svg` | 2.57 m | 47.33 m aft, 3.39 m up |
 | Name, Funafuti | `decals/nwc_777f_name.svg` | 1.57 m | 2.76 m aft, 2.86 m up |
 | Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 1.03 m | 9.33 m aft, 3.02 m up |
 | Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 1.03 m | 9.33 m aft, 3.02 m up |
@@ -88,6 +92,7 @@ These are SVG files too, so you don't need any fonts. Place them with **From ima
 - The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
 - The flag has a file for each side, because the pole side always faces the nose.
 - The title starts 1.4 m behind the front door, and the flag sits below it, lined up with its first letter. Keep both clear of the door.
+- The registration sits just behind the pink band, a little above mid-height, and well clear of the tailplane.
 - The registration is white, so it's hard to see in a file preview. It shows up on the navy.
 - Funafuti is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 
@@ -101,7 +106,7 @@ Two more aren't on the template, so place them by eye:
 - Under the wing, the tops of the letters point towards the front edge of the wing. Keep the text clear of the flaps and the flap fairings.
 - If the nose gear doors are too small for the code, make it smaller. Don't let it cross an edge.
 
-For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 50 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 28 cm.
+For another aircraft of the same type, use **Add text** for its registration: Segoe UI Black, 41 cm letters, 6% spacing. `T2-` is Tuvalu's prefix, so change only the letters after it. The type below it is Segoe UI Semibold, 23 cm.
 
 ## 6. Check, compile and fly
 
