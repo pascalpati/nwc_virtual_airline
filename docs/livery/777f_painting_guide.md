@@ -79,14 +79,15 @@ These are SVG files too, so you don't need any fonts. Place them with **From ima
 
 | What | File | Width | Centre, both sides |
 |---|---|---|---|
-| Title | `decals/nwc_title.svg` | 17.02 m | 18.46 m aft, 4.12 m up |
+| Title | `decals/nwc_title.svg` | 17.02 m | 17.26 m aft, 4.54 m up |
 | T2-NWB, with 777F below | `decals/nwc_777f_registration.svg` | 3.10 m | 48.75 m aft, 3.85 m up |
 | Name, Funafuti | `decals/nwc_777f_name.svg` | 1.57 m | 2.76 m aft, 2.86 m up |
-| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 1.36 m | 8.69 m aft, 4.12 m up |
-| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 1.36 m | 8.69 m aft, 4.12 m up |
+| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 1.03 m | 9.33 m aft, 3.02 m up |
+| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 1.03 m | 9.33 m aft, 3.02 m up |
 
 - The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
 - The flag has a file for each side, because the pole side always faces the nose.
+- The title starts 1.4 m behind the front door, and the flag sits below it, lined up with its first letter. Keep both clear of the door.
 - The registration is white, so it's hard to see in a file preview. It shows up on the navy.
 - Funafuti is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 

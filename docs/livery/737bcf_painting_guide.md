@@ -86,14 +86,15 @@ These are SVG files too, so you don't need any fonts. Place them with **From ima
 
 | What | File | Width | Centre, both sides |
 |---|---|---|---|
-| Title | `decals/nwc_title.svg` | 11.02 m | 11.94 m aft, 2.67 m up |
+| Title | `decals/nwc_title.svg` | 11.02 m | 11.90 m aft, 2.93 m up |
 | T2-NWT, with 737-800BCF below | `decals/nwc_737bcf_registration.svg` | 1.98 m | 27.56 m aft, 2.49 m up |
 | Name, Nanumea | `decals/nwc_737bcf_name.svg` | 1.18 m | 3.07 m aft, 1.94 m up |
-| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 0.88 m | 5.63 m aft, 2.67 m up |
-| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 0.88 m | 5.63 m aft, 2.67 m up |
+| Flag, left side | `decals/nwc_flag_tuvalu_left.svg` | 0.67 m | 6.77 m aft, 1.96 m up |
+| Flag, right side | `decals/nwc_flag_tuvalu_right.svg` | 0.67 m | 6.77 m aft, 1.96 m up |
 
 - The title, registration and name use the same file on both sides. Use **Copy to other side**, and don't flip them. Check that they read correctly.
 - The flag has a file for each side, because the pole side always faces the nose.
+- The title starts 0.9 m behind the front door, and the flag sits below it, lined up with its first letter. Keep both clear of the door.
 - The registration is white, so it's hard to see in a file preview. It shows up on the navy.
 - Nanumea is the aircraft's name, after one of the nine islands of Tuvalu. The nose curves there, so check it in 3D and move it slightly if it looks stretched.
 
