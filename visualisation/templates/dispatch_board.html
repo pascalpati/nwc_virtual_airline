@@ -45,6 +45,12 @@
  #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:999;padding:8px 14px;border-radius:7px;background:#22303a;border:1px solid #33434f;display:none}
  svg text{fill:var(--muted);font-size:10px}
 .cap{color:var(--thin);font-size:12px}
+.lamp{font-size:11px;color:var(--muted);white-space:nowrap} .lamp i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--none);margin-right:5px}
+.lamp.ready i{background:var(--back)} .lamp.recording i{background:var(--good)} .lamp.lost i{background:var(--bad)}
+.flt{margin-top:8px;border:1px solid var(--back);border-radius:7px;padding:8px 10px}
+.flt .live{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px} .flt .live b{display:block} .flt .live span{font-size:11px;color:var(--muted)}
+.flt table{width:100%;border-collapse:collapse;margin-top:6px} .flt td,.flt th{padding:3px 4px;text-align:left} .flt td.num,.flt th.num{text-align:right} .flt th{color:var(--muted);font-weight:600}
+.flt input[type=number]{width:92px;text-align:right} .flt input[type=text]{width:100%}
 .sb{margin-top:6px;font-size:12px;line-height:1.6}.sb a{color:#4ea3e0}
 </style></head><body>
 <div id="map"></div>
@@ -56,16 +62,17 @@
 <aside>
  <header>
   <div class="row"><h1>NWC — dispatch board</h1><div id="sessbtn"></div></div>
-  <div class="muted" id="sub"></div>
+  <div class="row"><div class="muted" id="sub"></div><span class="lamp" id="lamp"></span></div>
   <div class="kpis" id="kpis"></div>
   <div id="spark" style="margin-top:8px"></div>
  </header>
  <div id="banner"></div>
  <div id="charters"></div>
  <div id="nav"></div>
- <div class="tabs" id="tabs"><div data-t="best" class="on">Best options</div><div data-t="fleet">Aircraft</div><div data-t="log">History</div></div>
+ <div class="tabs" id="tabs"><div data-t="best" class="on">Best options</div><div data-t="fleet">Aircraft</div><div data-t="flights">Flights</div><div data-t="log">History</div></div>
  <div class="pane" id="p-best"></div>
  <div class="pane hidden" id="p-fleet"></div>
+ <div class="pane hidden" id="p-flights"></div>
  <div class="pane hidden" id="p-log"></div>
 </aside>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -260,16 +267,26 @@ function missionPanel(ms){
    <div class="top"><span class="muted">${ms.airframe} · ${TYPE_NAME[ms.code]} · at ${ms.location}${ms.charter?` · ${ms.charter} charter`:''}</span>
     <span class="muted">accepted day ${ms.accepted_day} · flown so far ${kusd(ms.profit_so_far)}</span></div>
    <table style="margin-top:6px">${rows}</table>
-   <div style="margin-top:6px">Next: <b>leg ${ms.next+1}, ${nl.o}→${nl.d}</b> · ${nl.block_hours.toFixed(1)} h · costs ${usd(ms.next_cash_cost)} · leg profit <span class="${ms.next_profit>=0?'pos':'neg'}">${usd(ms.next_profit)}</span>
+   <div style="margin-top:6px">Next: <b>leg ${ms.next+1}, ${nl.o}→${nl.d}</b> · ${(ms.plan?ms.plan.block_hours:nl.block_hours).toFixed(1)} h · costs ${usd(ms.next_cash_cost)} · leg profit <span class="${ms.next_profit>=0?'pos':'neg'}">${usd(ms.next_profit)}</span>
     ${ms.session_legs?`<span class="muted"> · this session so far ${ms.session_block_hours.toFixed(1)} of ${ms.max_block_hours} h</span>`:''}</div>
    ${ms.next_blocked?`<div class="cap" style="margin-top:4px">${ms.next_blocked}</div>`:''}
-   <div class="row" style="margin-top:8px"><button onclick="abandonMission()">Abandon mission</button>
-    <span><button onclick="simbrief('active')">Plan in SimBrief</button>
-    <button class="primary" ${open&&!ms.next_blocked&&!B.company.bankrupt?'':'disabled'} onclick="flyLeg()">Leg ${ms.next+1} flown (settle with estimates)</button></span></div>
-   <div class="sb" id="sb-active"></div>
+   ${planLine(ms)}
+   ${ms.released?'<div class="flt" id="flight"><span class="muted">Reading the flight…</span></div>'
+    :`<div class="row" style="margin-top:8px"><button onclick="abandonMission()">Abandon mission</button>
+    <span><button id="planbtn" ${ms.plan?'':'class="primary"'} onclick="planLeg('generate')">${ms.plan?'Plan again':'Plan leg '+(ms.next+1)+' in SimBrief'}</button>
+    <button ${ms.plan?'class="primary"':''} ${ms.plan&&open&&!ms.next_blocked&&!B.company.bankrupt?'':'disabled'} onclick="releaseFlight()">Release flight</button></span></div>
+   <div class="sb" id="sb-active"></div>`}
    <div class="muted" style="margin-top:6px">The aircraft waits at ${ms.location} between sessions at no cost. Abandoning returns the unflown cargo to the market and costs a little reputation; delivered cargo is still paid.</div>
   </div>`;
 }
+function planLine(ms){
+  const p=ms.plan; if(!p) return `<div class="cap" style="margin-top:4px">No SimBrief plan, no flight: plan this leg first. The figures above are the board's own estimates.</div>`;
+  return `<div style="margin-top:4px">SimBrief plan: <b>${hm(p.block_hours)}</b> block · <b>${(p.fuel_kg/1000).toFixed(1)} t</b> fuel burn · ${(p.cargo_kg/1000).toFixed(1)} t cargo · ${p.callsign}
+     <a href="${p.url}" target="_blank" rel="noopener" style="color:#4ea3e0">briefing ↗</a>
+     ${p.short_kg?`<div class="cap">SimBrief carries ${(p.short_kg/1000).toFixed(1)} t less than the cargo you accepted. That part stays behind, unpaid.</div>`:''}</div>`;
+}
+const hm = h => { const m=Math.round(h*60); return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`; };
+const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function drawMission(ms){
   selLayer.clearLayers(); const pts=[];
   ms.legs.forEach((l,i)=>{ const a=AP[l.o], b=AP[l.d]; if(!a||!b) return; const line=gc(a,b); pts.push(...line);
@@ -338,22 +355,22 @@ function drawLog(){
 
 function showTab(t){
   document.querySelectorAll('#tabs div').forEach(d=>d.classList.toggle('on',d.dataset.t===t));
-  ['best','fleet','log'].forEach(x=>$('#p-'+x).classList.toggle('hidden',x!==t));
+  ['best','fleet','flights','log'].forEach(x=>$('#p-'+x).classList.toggle('hidden',x!==t));
 }
 document.querySelectorAll('#tabs div').forEach(d=>d.onclick=()=>showTab(d.dataset.t));
 
 function render(board){
   B=board; AP=Object.fromEntries(B.airports.map(a=>[a.icao,a])); OPTS={}; ALL=[]; FILTER=null; selected=null; selLayer.clearLayers(); map.closePopup();
-  drawHeader(); drawMap(); drawFleet(); drawLog(); loadBest();
+  drawHeader(); drawMap(); drawFleet(); drawFlights(); drawLog(); loadBest(); flightLoad();
 }
 async function startSession(){ try{ render(await api('/api/session/start',{})); toast('Session open: new cargo and offers are in.'); }catch(e){ toast(e.message); } }
 async function skipSession(){ if(!confirm('Close this session without flying? Reputation drops slightly (−0.5).')) return;
   try{ render(await api('/api/skip',{})); }catch(e){ toast(e.message); } }
 async function simbrief(id){
-  const box=$('#sb-'+id), n=id==='active'?B.mission.legs.filter(l=>l.flown_day==null).length:OPTS[id].legs.length;
+  const box=$('#sb-'+id), n=OPTS[id].legs.length;
   box.innerHTML=`<span class="muted">Asking SimBrief for ${n} plan(s)… this can take up to a minute per leg.</span>`;
   try{
-    const r=await api('/api/simbrief',id==='active'?{active:true}:{id});
+    const r=await api('/api/simbrief',{id});
     const gen=r.legs.some(l=>l.mode==='generated');
     box.innerHTML=(r.note?`<div class="neg">${r.note}</div>`:'')
       + `<div class="muted">${gen?'Plans generated in SimBrief: open each briefing.':'Open each pre-filled SimBrief form, check it and press Generate (signed in to SimBrief).'}</div>`
@@ -367,11 +384,87 @@ async function accept(id){
   if(!confirm(`Accept ${o.route} with ${o.airframe}?\nIts cargo is held for you: fly the ${o.legs.length} leg(s) now or in later sessions.\nExpected profit ${usd(o.profit)}.`)) return;
   try{ render(await api('/api/accept',{id})); toast('Mission accepted: fly leg 1 when ready.'); }catch(e){ toast(e.message); }
 }
-async function flyLeg(){
-  const ms=B.mission, l=ms.legs[ms.next];
-  if(!confirm(`Leg ${ms.next+1} ${l.o}→${l.d} flown?\nSettles with estimates: costs ${usd(ms.next_cash_cost)}, leg profit ${usd(ms.next_profit)}.`)) return;
-  try{ const r=await api('/api/leg',{}); render(r.board);
-       toast(r.done?`Mission complete: last leg ${usd(r.profit)}. Session closed.`:`Leg settled: ${usd(r.profit)}. Fly the next one, or end the session.`, 5000); }catch(e){ toast(e.message); }
+// ── SimBrief plan, release and flight report (ACARS, docs/acars_design.md) ───
+async function planLeg(mode){
+  const box=$('#sb-active'), l=B.mission.legs[B.mission.next];
+  box.innerHTML=`<span class="muted">${mode==='read'?'Reading the plan from SimBrief…':`Asking SimBrief to plan ${l.o}→${l.d}… this can take up to a minute.`}</span>`;
+  document.querySelectorAll('#p-best button').forEach(b=>b.disabled=true);
+  const r=await fetch('/api/flight/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})})
+    .then(x=>x.json()).catch(()=>({error:"The board didn't answer. Is it still running?"}));
+  if(!r.error){ render(r); toast('SimBrief plan ready: release the flight when you are.'); return; }
+  await render(await api('/api/board'));
+  $('#sb-active').innerHTML=`<div class="neg">${esc(r.error)}</div>`+(r.form_url?`<div>You can also make it yourself in the <a href="${r.form_url}" target="_blank" rel="noopener">SimBrief form ↗</a>, then
+    <a href="#" onclick="planLeg('read');return false">read the plan</a>.</div>`:'');
+  navLoad();
+}
+async function releaseFlight(){
+  const ms=B.mission, l=ms.legs[ms.next], p=ms.plan;
+  if(!confirm(`Release ${l.o}→${l.d} with ${ms.airframe}?\nPlan: ${hm(p.block_hours)} block, ${(p.fuel_kg/1000).toFixed(1)} t fuel, about ${usd(ms.next_profit)} on this leg.`
+    +(p.short_kg?`\n\n${(p.short_kg/1000).toFixed(1)} t of cargo stays behind, unpaid.`:''))) return;
+  try{ render(await api('/api/flight/release',{leave_behind:!!p.short_kg})); toast('Released. Start ACARS and fly.'); }catch(e){ toast(e.message); }
+}
+let FL=null, FL_TIMER=null, FL_KEY='';
+const LAMP={off:'ACARS not running',no_sim:'ACARS: simulator off',ready:'ACARS connected',recording:'ACARS recording',lost:'ACARS: connection lost'};
+async function flightLoad(){
+  clearTimeout(FL_TIMER);
+  try{ FL=await api('/api/flight'); drawFlight(); }catch(e){}
+  FL_TIMER=setTimeout(flightLoad, document.hidden?60000 : FL&&FL.flight&&FL.flight.phase!=='in'?5000 : FL&&FL.flight?10000 : 60000);
+}
+function drawFlight(){
+  const a=FL.acars, f=FL.flight; $('#lamp').className='lamp '+a.state; $('#lamp').innerHTML=`<i></i>${LAMP[a.state]}`; $('#lamp').title=a.aircraft||'';
+  const box=$('#flight'); if(!box||!f) return;
+  const ended=f.phase==='in', key=f.id+f.phase+f.final;
+  if(ended||box.dataset.hand){ if(FL_KEY===key&&box.dataset.form) return; FL_KEY=key; box.dataset.form=1; box.innerHTML=reportForm(f,!ended); return; }
+  FL_KEY=key; const v=f.live, r=f.recorded;
+  const flags=r.flags.map(x=>`<div class="cap">${esc(x)}</div>`).join('');
+  box.innerHTML=`<div class="top row"><b>${f.o}→${f.d} · ${f.label}</b><span class="muted">${v?`${hm(v.block_hours)} of ${hm(f.plan.block_hours)} block`:'released'}</span></div>`
+   + (v?`<div class="live"><div><b>${fmt(v.alt)} ft</b><span>${v.vs>0?'+':''}${fmt(v.vs)} ft/min</span></div><div><b>${fmt(v.gs)} kt</b><span>ground speed${v.rate!==1?` · ${v.rate}x`:''}</span></div>
+       <div><b>${(v.fuel_kg/1000).toFixed(1)} t</b><span>fuel on board</span></div><div><b>${fmt(v.togo_nm)} nm</b><span>to go${v.eta_min!=null?` · ${hm(v.eta_min/60)} real time`:''}</span></div></div>`
+      :`<div class="muted" style="margin-top:4px">${a.state==='off'?'Start ACARS on the PC with the simulator (acars\\start.cmd).':'Waiting for the aircraft: load it at '+f.o+'.'}</div>`)
+   + (f.phase==='waiting'&&f.checks.length?`<div style="margin-top:6px">${f.checks.map(c=>`<div class="${c.ok===false?'cap':'muted'}">${c.ok===false?'⚠':c.ok?'✓':'·'} ${esc(c.text)}</div>`).join('')}</div>`:'')
+   + flags + (a.state==='lost'?'<div class="neg">No word from ACARS. It keeps recording on the PC and catches up by itself. If the flight can\'t continue, fly it again or file by hand.</div>':'')
+   + `<div class="row" style="margin-top:8px"><button onclick="cancelFlight()">${f.phase==='waiting'?'Cancel release':'Fly it again'}</button><button onclick="fileByHand()">File by hand</button></div>`;
+}
+function fileByHand(){ $('#flight').dataset.hand=1; drawFlight(); }
+function reportForm(f,hand){
+  const p=f.plan, r=f.recorded, s=f.start, rec=(x,t)=>hand||x==null?'–':t(x), kg=n=>fmt(n)+' kg', T=r.times, at=n=>T[n]==null?'–':hm((T[n]-T.out)/3600);
+  return `<div class="row"><b>Flight report ${f.o}→${f.d}</b><span class="muted">${hand?'by hand':f.final?'recorded by ACARS':'live figures; the full recording is on its way'}</span></div>
+   <table><tr><th></th><th class="num">Plan</th><th class="num">Recorded</th><th class="num">Filed</th></tr>
+   <tr><td>Block time (h)</td><td class="num">${p.block_hours.toFixed(2)}</td><td class="num">${rec(r.block_hours,x=>x.toFixed(2))}</td><td class="num"><input type="number" step="0.01" id="r-bh" value="${s.block_hours.toFixed(2)}"></td></tr>
+   <tr><td>Fuel burned (kg)</td><td class="num">${fmt(p.fuel_kg)}</td><td class="num">${rec(r.fuel_kg,fmt)}</td><td class="num"><input type="number" step="1" id="r-fuel" value="${Math.round(s.fuel_kg)}"></td></tr>
+   <tr><td>Cargo (kg)</td><td class="num">${fmt(p.carried_kg)}</td><td class="num">${rec(r.zfw_kg,x=>'ZFW '+fmt(x))}</td><td class="num"><input type="number" step="1" id="r-pay" value="${Math.round(s.payload_kg)}"></td></tr></table>
+   ${hand?'':`<div class="muted" style="margin-top:6px">After leaving the gate: off ${at('off')} · on ${at('on')} · in ${at('in')} (simulator time)${r.max_rate>1?` · up to ${r.max_rate}x`:''}</div>
+   <div class="muted">Landing: ${r.landing?`${r.landing.g.toFixed(2)} g${r.landing.fpm!=null?`, ${fmt(r.landing.fpm)} ft/min`:''}`:'not measured'}${r.bounces?` · ${r.bounces} bounce(s)`:''}</div>`}
+   ${r.flags.map(x=>`<div class="cap">${esc(x)}</div>`).join('')}
+   <label style="display:block;margin-top:6px"><input type="checkbox" id="r-div" ${s.diverted?'checked':''}> Diverted: 25% less revenue, and a fee to bring aircraft and cargo to ${f.d}</label>
+   <input type="text" id="r-note" maxlength="300" placeholder="${hand?'Why by hand? (required)':'Reason, if you change a recorded figure'}" style="margin-top:6px">
+   <div class="row" style="margin-top:8px">${hand?`<button onclick="delete $('#flight').dataset.hand;delete $('#flight').dataset.form;drawFlight()">Back</button>`:'<span></span>'}
+    <button class="primary" onclick="fileReport('${f.id}',${hand})">File report and settle</button></div>`;
+}
+async function fileReport(id,hand){
+  const body={by_hand:hand,block_hours:$('#r-bh').value,fuel_kg:$('#r-fuel').value,payload_kg:$('#r-pay').value,diverted:$('#r-div').checked,note:$('#r-note').value}, s=FL.flight.start;
+  if(+body.block_hours===+s.block_hours.toFixed(2)) body.block_hours=s.block_hours;       // unchanged: keep full precision
+  try{ const r=await api('/api/flight/file',body); FL_KEY=''; render(r.board);
+       toast(r.done?`Mission complete: last leg ${usd(r.profit)}. Session closed.`:`Leg settled: ${usd(r.profit)}. Plan the next one, or end the session.`,5000); }catch(e){ toast(e.message,6000); }
+}
+async function cancelFlight(){
+  if(!confirm('Take the release back?\nNothing is charged. The leg can be released and flown again.')) return;
+  try{ FL_KEY=''; render(await api('/api/flight/cancel',{})); }catch(e){ toast(e.message); }
+}
+function drawFlights(){
+  const fs=[...(B.flights||[])].reverse();
+  $('#p-flights').innerHTML=`<div id="fdetail"></div><table class="list"><tr><th>Day</th><th>Flight</th><th class="num">Block / plan</th><th class="num">Fuel / plan, t</th><th class="num">Landing</th><th class="num">Profit</th></tr>
+   ${fs.map(f=>`<tr class="click" onclick="flightDetail('${f.id}')"><td>${f.day}</td><td>${f.o}→${f.d}<br><span class="muted">${TYPE_NAME[f.code]} · ${f.source}${f.diverted?' · diverted':''}</span></td><td class="num">${hm(f.block_hours)} / ${hm(f.plan_block_hours)}</td>
+     <td class="num">${(f.fuel_kg/1000).toFixed(1)} / ${(f.plan_fuel_kg/1000).toFixed(1)}</td><td class="num">${f.landing?f.landing.g.toFixed(2)+' g':'–'}</td><td class="num ${f.profit>=0?'pos':'neg'}">${kusd(f.profit)}</td></tr>`).join('')
+     ||'<tr><td colspan="6" class="muted">No flights filed yet.</td></tr>'}</table>`;
+}
+async function flightDetail(id){
+  try{ const r=await api('/api/flights/'+id); selLayer.clearLayers();
+    $('#fdetail').innerHTML=`<div class="card sel" style="cursor:default"><b>${r.o}→${r.d}</b> · ${esc(r.airframe)}<div class="muted">${esc(r.plan.callsign)} · ${esc(r.plan.route)}</div>
+      ${r.recorded.flags.map(x=>`<div class="cap">${esc(x)}</div>`).join('')}${r.note?`<div>Note: ${esc(r.note)}</div>`:''}</div>`;
+    let last=null; const pts=r.track.map(([a,o])=>{ if(last!=null){ while(o-last>180)o-=360; while(o-last<-180)o+=360; } last=o; return [a,o]; });
+    if(pts.length>1){ L.polyline(pts,{color:css('--back'),weight:3}).addTo(selLayer); map.fitBounds(L.latLngBounds(pts).pad(.3),{maxZoom:9}); }
+  }catch(e){ toast(e.message); }
 }
 async function endSession(){
   try{ render(await api('/api/session/end',{})); toast(B.mission?`Session closed. ${B.mission.airframe} waits at ${B.mission.location}.`:'Session closed.'); }catch(e){ toast(e.message); }

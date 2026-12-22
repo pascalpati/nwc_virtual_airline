@@ -463,23 +463,33 @@ class Economy:
         return res
 
     # -- one leg at a time (dispatch board missions flown over several sessions) --
-    def leg_result(self, af: Airframe, leg: Leg, revenue: float) -> Result:
-        """Money for one leg of an accepted mission; revenue was locked when it was accepted."""
-        cp = self.p["company"]
+    def leg_result(self, af: Airframe, leg: Leg, revenue: float, actual: Optional[dict] = None) -> Result:
+        """Money for one leg of an accepted mission; revenue was locked when it was accepted.
+        actual (SimBrief's plan, or the flight flown) replaces the board's estimates:
+        block_hours, fuel_kg, payload_kg (carried) and diverted."""
+        cp, a = self.p["company"], actual or {}
         cap, _ = self.w.capacity(af.code, leg.o, leg.d, self.today)
         s = self.w.leg_static(af.code, leg.o, leg.d)
-        hire = (self.p["hire"]["types"][af.code]["usd_per_bh"] * s["bh"]
-                * (1 - self.p["hire"]["captain_discount_pct"] / 100))
+        bh, fuel_kg = a.get("block_hours", s["bh"]), a.get("fuel_kg", s["fuel_kg"])
+        payload = min(a.get("payload_kg", leg.payload_kg), leg.payload_kg)
+        if leg.payload_kg:
+            revenue *= payload / leg.payload_kg
+        rate = self.p["hire"]["types"][af.code]["usd_per_bh"] * (1 - self.p["hire"]["captain_discount_pct"] / 100)
         fees = s["landing"] + s["atc"] + _calculate_handling_fee(
-            self.w.airports[leg.o], self.w.airports[leg.d], af.icao, leg.payload_kg)
-        return Result(revenue, hire, s["fuel_kg"] * s["fuel_price"] * self.fuel_index, fees,
+            self.w.airports[leg.o], self.w.airports[leg.d], af.icao, payload)
+        if a.get("diverted"):
+            revenue *= 1 - self.p["acars"]["diversion_revenue_cut_pct"] / 100
+            fees += self.p["acars"]["diversion_fee_block_hours"] * rate
+        return Result(revenue, rate * bh, fuel_kg * s["fuel_price"] * self.fuel_index, fees,
                       revenue * cp["cargo_insurance_pct_of_revenue"] / 100,
-                      revenue * cp["sales_commission_pct"] / 100, s["bh"],
-                      s["bh"] if leg.payload_kg == 0 else 0.0, leg.payload_kg, cap)
+                      revenue * cp["sales_commission_pct"] / 100, bh,
+                      bh if leg.payload_kg == 0 else 0.0, payload, cap)
 
-    def fly_leg(self, af: Airframe, leg: Leg, revenue: float, charter_done: bool = False) -> Result:
+    def fly_leg(self, af: Airframe, leg: Leg, revenue: float, charter_done: bool = False,
+                actual: Optional[dict] = None) -> Result:
         """Settle one leg: costs today, revenue owed by customers in receivable_days."""
-        res = self.leg_result(af, leg, revenue)
+        res = self.leg_result(af, leg, revenue, actual)
+        revenue = res.revenue
         self._book("hire", -res.hire, f"{af.name} {leg.o}-{leg.d} {res.block_hours:.1f} BH")
         self._book("fuel", -res.fuel)
         self._book("fees", -res.fees)

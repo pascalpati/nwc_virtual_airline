@@ -1,0 +1,10 @@
+{
+  "name": "nwc-acars",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NWC ACARS recorder: reads MSFS 2024 through SimConnect and reports flights to the dispatch board",
+  "main": "recorder.js",
+  "scripts": { "start": "node recorder.js", "test": "node --test" },
+  "engines": { "node": ">=20.17.0" },
+  "dependencies": { "node-simconnect": "^4.2.1" }
+}

@@ -4,9 +4,9 @@ Shows the saved company (data/company/nwc_company.json, todo 13.2) on a map:
 where every pool aircraft is parked, which airports have open cargo, the
 charter pop-ups, and the best missions for this session. Start a session,
 pick a mission (or build your own legs) and accept it: its cargo is frozen
-and you fly it leg by leg, in this session or later ones. Each leg settles
-with estimated block hours and fuel until manual entry (13.4) or the flight
-listener (Task 14) provide the actuals.
+and you fly it leg by leg, in this session or later ones. Each leg needs a
+SimBrief plan and a release, and settles on its flight report: recorded by
+ACARS or filed by hand (docs/acars_design.md, acars_api.py).
 
     python visualisation/dispatch_board.py              # http://127.0.0.1:8766
     python visualisation/dispatch_board.py --new --seed 7   # start a new company: asks
@@ -23,7 +23,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "visualisation")]
 
 from flask import Flask, jsonify, request, send_file  # noqa: E402
 
@@ -31,6 +31,7 @@ from src.economy.dispatch import board, custom_mission, mission_view, session_op
 from src.economy.engine import Leg, Mission  # noqa: E402
 from src.economy.engine import World  # noqa: E402
 from src.economy.state import SAVE_FILE, Company  # noqa: E402
+import acars_api  # noqa: E402
 
 PAGE = Path(__file__).resolve().parent / "templates" / "dispatch_board.html"
 
@@ -61,7 +62,7 @@ def _error(msg: str, code: int = 400):
 
 def _board() -> dict:
     """The board plus the accepted mission, if any."""
-    return dict(board(co().e, co().session_open), mission=mission_view(co()))
+    return dict(board(co().e, co().session_open), mission=mission_view(co()), flights=co().flights[-100:])
 
 
 @app.get("/")
@@ -149,7 +150,9 @@ def _navigraph_auth():
 
 def _navigraph_lost(ex: Exception) -> None:
     """Navigraph refused the login (expired or revoked): forget it, so the
-    cloud board offers the sign-in again."""
+    cloud board offers the sign-in again. SimBrief refusing a plan isn't that."""
+    if "SimBrief" in str(ex) and "401" not in str(ex):
+        return
     if "invalid_grant" in str(ex) or "400" in str(ex) or "401" in str(ex):
         _NAVIGRAPH["auth"] = None
 
@@ -295,17 +298,6 @@ def api_accept():
         return jsonify(_board())
 
 
-@app.post("/api/leg")
-def api_leg():
-    """Settle the accepted mission's next leg (estimated block hours and fuel)."""
-    with LOCK:
-        try:
-            res, done = co().fly_leg()
-        except (RuntimeError, ValueError) as ex:
-            return _error(str(ex))
-        return jsonify({"profit": round(res.profit), "done": done, "board": _board()})
-
-
 @app.post("/api/session/end")
 def api_end():
     with LOCK:
@@ -335,6 +327,9 @@ def api_skip():
         except RuntimeError as ex:
             return _error(str(ex))
         return jsonify(_board())
+
+
+acars_api.register(app, co, LOCK, _board, _error, _navigraph_auth, _navigraph_lost, _simbrief_legs)
 
 
 def confirm_replace(save: Path, world, yes: bool) -> bool:

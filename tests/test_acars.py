@@ -1,0 +1,377 @@
+"""ACARS tests on made-up flights (no MSFS, no internet).
+
+    .venv/Scripts/python -m unittest tests.test_acars -v
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "visualisation")]
+for k in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD"):
+    os.environ.setdefault(k, "")
+
+import acars_api  # noqa: E402
+import dispatch_board as db  # noqa: E402
+from src.acars import plan as plans, tracker as T  # noqa: E402
+from src.economy.dispatch import session_options  # noqa: E402
+from src.economy.engine import World  # noqa: E402
+from src.economy.state import Company  # noqa: E402
+
+DEP, ARR = [52.8311, -1.3281], [41.8003, 12.2389]        # EGNX, LIRF
+WORLD = World()
+
+
+def flight(dep=DEP, arr=ARR, air_s=3600, fuel=12000.0, burn=1.0, zfw=60000.0, bounce=False, touch=False,
+           bump=False, end=None, rate=1.0, frames=False, step=1):
+    """Samples of a whole flight: gate, taxi, flight, taxi, parked with engines off."""
+    out, t, end = [], [0.0], end or arr
+    f = [fuel]
+
+    def add(lat, lon, alt, gs, og, pb, eng, vs=0.0, dt=step):
+        t[0] += dt
+        f[0] -= burn * dt if eng else 0
+        out.append({"k": "s", "t": t[0], "seg": 1, "lat": lat, "lon": lon, "alt": alt, "agl": alt, "gs": gs, "ias": gs,
+                    "vs": vs, "fuel": f[0], "gw": zfw + f[0], "rate": rate, "slew": 0, "og": og, "pb": pb, "eng": eng})
+
+    for _ in range(30):
+        add(*dep, 0, 0, 1, 1, 0)
+    for _ in range(300):
+        add(*dep, 0, 10, 1, 0, 2)                         # out at 31 s
+    if bump:
+        add(*dep, 3, 90, 0, 0, 2)
+        add(*dep, 0, 95, 1, 0, 2)
+    n = air_s // step
+    for i in range(n):
+        k = i / n
+        alt = min(33000, 100 + i * step * 40, 60 + (n - i) * step * 30)
+        add(dep[0] + (end[0] - dep[0]) * k, dep[1] + (end[1] - dep[1]) * k, alt, 450, 0, 0, 2,
+            vs=2000 if i < n / 4 else -1500 if i > 3 * n / 4 else 0)
+    if touch:
+        for _ in range(2):
+            add(*end, 0, 130, 1, 0, 2)
+        for _ in range(200):
+            add(*end, 1500, 180, 0, 0, 2)
+    if bounce:
+        add(*end, 0, 130, 1, 0, 2)
+        for _ in range(2):
+            add(*end, 5, 128, 0, 0, 2)
+    for _ in range(300):
+        add(*end, 0, 15, 1, 0, 2)
+    for _ in range(20):
+        add(*end, 0, 0, 1, 1, 2)
+    for _ in range(20):
+        add(*end, 0, 0, 1, 1, 0)
+    if frames:
+        on = next(x["t"] for x, y in zip(out[1:], out) if x["og"] and not y["og"])
+        for i in range(-60, 60):
+            out.append({"k": "f", "t": on + i / 30, "g": 1.0 if i < 0 else 1.42 if i == 2 else 1.1,
+                        "vs": -180 if i < 0 else 0, "agl": max(0, -i / 5), "og": 1 if i >= 0 else 0})
+    return out
+
+
+def run(samples):
+    s = T.replay([x for x in samples if x["k"] == "s"], DEP, ARR)
+    return s, T.summary(s, WORLD.airports, ("EGNX", "LIRF"))
+
+
+class Tracking(unittest.TestCase):
+    def test_normal_flight(self):
+        s, r = run(flight())
+        self.assertEqual(s["phase"], "in")
+        self.assertEqual(s["times"], {"out": 31, "off": 331, "on": 3931, "in": 4231})
+        self.assertAlmostEqual(r["block_hours"], 4200 / 3600, 2)
+        self.assertEqual(r["fuel_kg"], 4200)
+        self.assertEqual((r["zfw_kg"], r["landed_at"], r["diverted"], r["flags"]), (60000, "LIRF", False, []))
+
+    def test_bump_is_not_a_takeoff_and_bounce_is_one_landing(self):
+        s, r = run(flight(bump=True, bounce=True))
+        self.assertEqual(s["times"]["off"], 333)          # after the bump
+        self.assertEqual((s["times"]["on"], r["bounces"], r["touch_and_go"]), (3933, 1, 0))
+
+    def test_touch_and_go_continues(self):
+        s, r = run(flight(touch=True))
+        self.assertEqual((s["phase"], r["touch_and_go"], r["bounces"]), ("in", 1, 0))
+        self.assertEqual(s["times"]["on"], 4133)
+
+    def test_live_samples_every_15_s_agree(self):
+        full = flight(bounce=True)
+        live = [x for i, x in enumerate(full) if i % 15 == 0 or any(x[k] != full[i - 1][k] for k in ("og", "pb", "eng"))]
+        a, b = run(full)[1], run(live)[1]
+        self.assertAlmostEqual(a["block_hours"], b["block_hours"], 2)
+        self.assertAlmostEqual(a["fuel_kg"], b["fuel_kg"], delta=20)
+
+    def test_diversion(self):
+        ap = WORLD.airports["LEMD"] if "LEMD" in WORLD.airports else WORLD.airports["EDDP"]
+        _, r = run(flight(end=[ap["lat"], ap["lon"]]))
+        self.assertTrue(r["diverted"])
+        self.assertIn("not LIRF", r["flags"][-1])
+
+    def test_crash_and_resume_nearby(self):
+        x = flight()
+        a, b = x[:2000], [dict(y, seg=2, t=y["t"] - 60) for y in x[2060:]]
+        s, r = run(a + b)
+        self.assertEqual(s["phase"], "in")
+        self.assertAlmostEqual(r["block_hours"], 4140 / 3600, 2)
+        self.assertEqual(len(r["flags"]), 1)
+
+    def test_crash_and_start_again_or_elsewhere(self):
+        x = flight()
+        s, r = run(x[:2000] + [dict(y, seg=2, t=y["t"] + 2000) for y in x])
+        self.assertAlmostEqual(r["block_hours"], 4200 / 3600, 2)
+        s, _ = run(x[:2000] + [dict(y, seg=2) for y in x[-60:]])
+        self.assertEqual(s["phase"], "interrupted")
+
+    def test_refuelling_and_jump_are_flagged(self):
+        x = flight()
+        y = x[:1500] + [dict(z, fuel=z["fuel"] + 3000) for z in x[1500:]]
+        _, r = run(y)
+        self.assertAlmostEqual(r["fuel_kg"], 4200, delta=2)
+        self.assertIn("fuel was added during the flight", r["flags"])
+        _, r = run(x[:1000] + [dict(z, t=z["t"] - 1000) for z in x[2000:]])
+        self.assertIn("the aircraft jumped to another position", r["flags"])
+
+    def test_bad_input(self):
+        self.assertIsNone(T.clean({"t": 1}))
+        self.assertIsNone(T.clean(dict(flight()[0], lat=float("nan"))))
+        self.assertIsNone(T.clean(dict(flight()[0], lat=200)))
+        with self.assertRaises(ValueError):
+            T.read_recording(b"not gzip")
+        self.assertFalse(T.feed(T.new_state(DEP, ARR), dict(T.clean(flight()[0]), lat=0, lon=0)))
+
+
+class Plans(unittest.TestCase):
+    P = {"o": "EGNX", "d": "LIRF", "profile": "1_2", "made_at": 1000.0, "cargo_kg": 20000}
+
+    def check(self, **k):
+        a = dict({"o": "EGNX", "d": "LIRF", "profile": "1_2", "payload_kg": 20000, "now": 2000}, **k)
+        return plans.check_plan(self.P, **a)
+
+    def test_rules(self):
+        self.assertEqual(self.check(), ("", 0))
+        self.assertIn("not LIRF-EGNX", self.check(o="LIRF", d="EGNX")[0])
+        self.assertIn("another aircraft", self.check(profile="9")[0])
+        self.assertIn("hours old", self.check(now=1000 + 25 * 3600)[0])
+        self.assertIn("more than", self.check(payload_kg=15000)[0])
+        self.assertEqual(self.check(payload_kg=23000), ("", 3000))
+
+    def test_pounds_and_no_fallback(self):
+        ofp = {"params": {"units": "lbs", "time_generated": "2026-12-22T22:16:20Z", "static_id": "X"},
+               "aircraft": {"internal_id": "1_2"}, "origin": {"icao_code": "EGNX"}, "destination": {"icao_code": "LIRF"},
+               "atc": {}, "general": {}, "times": {"est_block": "03:23:58"},
+               "fuel": {"taxi": "500", "enroute_burn": "10000", "plan_ramp": "20000"},
+               "weights": {"cargo": "44092", "est_zfw": "130000"}}
+        p = plans.from_ofp(ofp)
+        self.assertEqual((p["cargo_kg"], p["block_hours"]), (20000, 3.399))
+        r = mock.Mock(status_code=400, text='{"error":"NO_OFP_FOUND"}', ok=False)
+        with mock.patch.object(plans.requests, "get", return_value=r) as get:
+            self.assertIsNone(plans.read_plan("X", mock.Mock()))
+        self.assertEqual(get.call_count, 1)               # never asks for the latest plan instead
+
+
+class Board(unittest.TestCase):
+    """The API and the money, with SimBrief faked."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        co = Company.new(seed=7, path=self.dir / "w.json", world=WORLD)
+        co.start_session()
+        m, _ = next((m, d) for m, d in session_options(co.e) if m.legs[0].payload_kg > 0 and not m.charter)
+        co.accept(m)
+        db.STATE.update(co=co, options={}, options_day=None)
+        acars_api.CONTACT.update(at=0.0, sim=False, title="")
+        self.co, self.c, self.x = co, db.app.test_client(), co.mission["legs"][0]
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def plan(self, **k):
+        af, x = self.co._airframe(), self.co.mission["legs"][self.co.next_leg()]
+        p = {"static_id": "S", "made_at": time.time(), "profile": af.spec["simbrief_profile_id"], "o": x["o"], "d": x["d"],
+             "callsign": "NWC1", "route": "DCT", "cruise_ft": 33000, "block_hours": 1.5, "fuel_kg": 5000,
+             "ramp_fuel_kg": 12000, "cargo_kg": round(x["payload_kg"]), "zfw_kg": 60000, "url": "u"}
+        return dict(p, **k)
+
+    def post(self, path, body=None, code=200):
+        r = self.c.post(path, json=body or {})
+        self.assertEqual(r.status_code, code, r.text[:300])
+        return r.json
+
+    def released(self, **k):
+        self.assertEqual(self.co.set_plan(self.plan(**k)), "")
+        self.post("/api/flight/release", {"leave_behind": True})
+        return self.co.flight["id"]
+
+    def ap(self, i):
+        a = WORLD.airports[i]
+        return [a["lat"], a["lon"]]
+
+    def test_no_plan_no_flight(self):
+        self.assertIn("SimBrief plan", self.post("/api/flight/release", code=400)["error"])
+        self.assertEqual(self.c.post("/api/leg", json={}).status_code, 404)       # the old way is gone
+        self.assertIn("hours old", self.co.set_plan(self.plan(made_at=time.time() - 90000)))
+        self.assertIsNone(self.co.leg_plan())
+
+    def test_plan_grows_old_before_release(self):
+        self.co.set_plan(self.plan())
+        self.co.mission["plan"]["made_at"] -= 90000
+        self.assertIn("hours old", self.post("/api/flight/release", code=400)["error"])
+
+    def test_less_cargo_needs_a_yes(self):
+        full = self.x["payload_kg"]
+        self.co.set_plan(self.plan(cargo_kg=round(full / 2)))
+        self.assertIn("leaving it behind", self.post("/api/flight/release", code=400)["error"])
+        self.post("/api/flight/release", {"leave_behind": True})
+        r = self.post("/api/flight/file", {"by_hand": True, "note": "test"})
+        self.assertAlmostEqual(self.co.e.receivables[-1][1], self.x["revenue_usd"] / 2, delta=self.x["revenue_usd"] * 0.01)
+        self.assertEqual(r["board"]["flights"][-1]["source"], "by hand")
+
+    def test_recorded_flight_settles_on_actuals(self):
+        fid = self.released()
+        for bad in ("/api/session/end", "/api/skip", "/api/abandon"):
+            self.assertIn("released", self.post(bad, code=400)["error"])
+        samples = flight(self.ap(self.x["o"]), self.ap(self.x["d"]), air_s=7200, frames=True)
+        live = [x for i, x in enumerate(samples) if x["k"] == "s" and i % 15 == 0]
+        self.assertFalse(self.c.get("/api/acars/flight?sim=1&title=PMDG").json["want_recording"])
+        self.post("/api/acars/live", {"flight": fid, "seq": 100, "title": "PMDG 737-800", "samples": live[:100]})
+        fuel = self.co.flight["track"]["last"]["fuel"]
+        self.post("/api/acars/live", {"flight": fid, "seq": 100, "samples": live[100:200]})    # a repeat: ignored
+        self.assertEqual(self.co.flight["track"]["last"]["fuel"], fuel)
+        self.assertIn("isn't finished", self.post("/api/flight/file", code=400)["error"])
+        self.assertIn("in the air", self.post("/api/flight/cancel", code=400)["error"])
+        db.STATE["co"] = self.co = Company.load(self.dir / "w.json", world=WORLD)              # the cloud restarts
+        a = self.post("/api/acars/live", {"flight": fid, "seq": len(live), "samples": live[100:]})
+        self.assertTrue(a["want_recording"])
+        r = self.c.post(f"/api/acars/recording?flight={fid}", data=T.pack(samples))
+        self.assertFalse(r.json["want_recording"])
+        v = self.c.get("/api/flight").json["flight"]
+        self.assertEqual((v["phase"], v["final"]), ("in", True))
+        self.assertEqual(v["recorded"]["landing"], {"g": 1.42, "fpm": -180})
+        self.assertAlmostEqual(v["start"]["block_hours"], 7800 / 3600, 2)
+        self.assertIn("reason", self.post("/api/flight/file", {"fuel_kg": 6000}, 400)["error"])
+        cash = self.co.e.cash
+        want = self.co.e.leg_result(self.co._airframe(), self.co._leg(self.co.mission["legs"][0]), self.x["revenue_usd"],
+                                    {"block_hours": v["start"]["block_hours"], "fuel_kg": 7800})
+        r = self.post("/api/flight/file")
+        self.assertAlmostEqual(r["profit"], want.profit, delta=2)
+        self.assertLess(self.co.e.cash, cash)
+        self.assertEqual(self.co.e.airframes and next(a for a in self.co.e.airframes if a.name == r["board"]["flights"][-1]["airframe"]).location,
+                         self.x["d"])
+        rep = self.c.get(f"/api/flights/{fid}").json
+        self.assertGreater(len(rep["track"]), 100)
+        self.assertEqual(self.c.get("/api/flights/..%2f..%2fw").status_code, 404)
+        self.assertIsNone(self.c.get("/api/acars/flight").json["flight"])
+        self.post("/api/flight/file", code=400)            # can't be filed twice
+
+    def test_diversion_costs(self):
+        self.released()
+        af, leg, x = self.co._airframe(), self.co._leg(self.x), self.x
+        base = {"block_hours": 1.5, "fuel_kg": 5000}
+        a = self.co.e.leg_result(af, leg, x["revenue_usd"], base)
+        b = self.co.e.leg_result(af, leg, x["revenue_usd"], dict(base, diverted=True))
+        self.assertAlmostEqual(b.revenue, a.revenue * 0.75)
+        self.assertAlmostEqual(b.fees - a.fees, 2 * a.hire / 1.5, places=2)
+
+    def test_cancel_costs_nothing(self):
+        cash = self.co.e.cash
+        self.released()
+        self.post("/api/flight/cancel")
+        self.assertEqual(self.co.e.cash, cash)
+        self.assertIsNotNone(self.co.leg_plan())           # the plan is still good
+        self.post("/api/flight/release")
+
+    def test_bad_reports(self):
+        self.released()
+        for body in ({"block_hours": "x"}, {"block_hours": 99}, {"fuel_kg": -1}, {"payload_kg": 1e9}, {"fuel_kg": "nan"}):
+            self.post("/api/flight/file", dict(body, by_hand=True, note="n"), 400)
+        self.assertIn("reason", self.post("/api/flight/file", {"by_hand": True}, 400)["error"])
+        self.assertIsNotNone(self.co.flight)
+
+    def test_unlikely_fuel_uses_the_plan(self):
+        fid = self.released()
+        s = flight(self.ap(self.x["o"]), self.ap(self.x["d"]), burn=0.01)
+        self.c.post(f"/api/acars/recording?flight={fid}", data=T.pack(s))
+        v = self.c.get("/api/flight").json["flight"]
+        self.assertEqual(v["start"]["fuel_kg"], 5000)
+        self.assertTrue(any("far from the plan" in x for x in v["recorded"]["flags"]))
+
+    def test_plan_endpoint(self):
+        with mock.patch.dict(db._NAVIGRAPH, {"auth": None, "checked": True}):
+            self.assertIn("No SimBrief plan, no flight", self.post("/api/flight/plan", {"mode": "generate"}, 400)["error"])
+        with mock.patch.dict(db._NAVIGRAPH, {"auth": "auth", "checked": True}), \
+                mock.patch("src.integrations.simbrief_client.generate_plan_for") as gen, \
+                mock.patch.object(acars_api, "read_plan", side_effect=lambda *_: self.plan()):
+            r = self.post("/api/flight/plan", {"mode": "generate"})
+            self.assertEqual(gen.call_count, 1)
+            self.assertEqual(r["mission"]["plan"]["block_hours"], 1.5)
+        with mock.patch.dict(db._NAVIGRAPH, {"auth": "auth", "checked": True}), \
+                mock.patch("src.integrations.simbrief_client.generate_plan_for", side_effect=RuntimeError("SimBrief plan/generate error 400: x")):
+            r = self.post("/api/flight/plan", {"mode": "generate"}, 400)
+            self.assertIn("form_url", r)
+            self.assertEqual(db._NAVIGRAPH["auth"], "auth")    # a refused plan isn't a lost login
+
+
+@unittest.skipUnless(shutil.which("node") and (ROOT / "acars" / "node_modules").exists(), "needs node and npm ci in acars/")
+class EndToEnd(Board):
+    """The real recorder program against the real board, with the board going away for a while."""
+    test_no_plan_no_flight = test_plan_grows_old_before_release = test_less_cargo_needs_a_yes = None
+    test_recorded_flight_settles_on_actuals = test_diversion_costs = test_cancel_costs_nothing = None
+    test_bad_reports = test_unlikely_fuel_uses_the_plan = test_plan_endpoint = None
+
+    def test_recorder(self):
+        from werkzeug.serving import make_server
+        rec = self.dir / "in.jsonl"
+        samples = flight(self.ap(self.x["o"]), self.ap(self.x["d"]), air_s=3600, frames=True)
+        samples.sort(key=lambda x: x["t"])
+        rec.write_text("\n".join(map(json.dumps, samples)), encoding="utf-8")
+        srv = make_server("127.0.0.1", 0, db.app, threaded=True)
+        port = srv.server_port
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        node = subprocess.Popen(["node", str(ROOT / "acars" / "recorder.js"), "--board", f"http://127.0.0.1:{port}", "--dir",
+                                 str(self.dir / "fl"), "--replay", str(rec), "--speed", "500", "--pipe", f"nwc-test-{port}"],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+        try:
+            time.sleep(1.5)
+            fid = self.released()
+            self.wait(lambda: self.co.flight["track"]["phase"] == "off")
+            srv.shutdown()
+            srv.server_close()                             # the internet goes away in flight …
+            time.sleep(2)
+            before = self.co.flight["seq"]
+            srv = make_server("127.0.0.1", port, db.app, threaded=True)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.wait(lambda: self.co.flight["final"])     # … and everything arrives afterwards
+            self.assertGreater(self.co.flight["seq"], before)
+            r = self.c.get("/api/flight").json
+            self.assertEqual(r["acars"]["state"], "recording")
+            v = r["flight"]
+            self.assertAlmostEqual(v["recorded"]["block_hours"], 4200 / 3600, delta=0.02)
+            self.assertAlmostEqual(v["recorded"]["fuel_kg"], 4200, delta=25)
+            self.assertEqual(v["recorded"]["landing"]["g"], 1.42)
+            self.post("/api/flight/file")
+            self.assertTrue((self.dir / "flights" / fid / "report.json").exists())
+            self.wait(lambda: "closed" in (self.dir / "fl" / "acars.log").read_text(encoding="utf-8"))
+        finally:
+            node.kill()
+            out = node.communicate()[0]
+            srv.shutdown()
+            srv.server_close()
+        self.assertIn("still being saved", out)
+
+    def wait(self, ok, s=25):
+        end = time.time() + s
+        while not ok():
+            self.assertLess(time.time(), end, "timed out")
+            time.sleep(0.1)
+
+
+if __name__ == "__main__":
+    unittest.main()

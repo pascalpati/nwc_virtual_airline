@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 from datetime import date
 from pathlib import Path
 from typing import Optional
@@ -122,11 +123,12 @@ class Company:
     """
 
     def __init__(self, economy: Economy, session_open: bool = False, path: Path = SAVE_FILE,
-                 mission: Optional[dict] = None):
+                 mission: Optional[dict] = None, flights: Optional[list] = None):
         self.e = economy
         self.session_open = session_open
         self.path = path
         self.mission = mission                  # the accepted mission being flown, or None
+        self.flights = flights or []            # filed flight reports, short form, oldest first
 
     # -- persistence -----------------------------------------------------------
     @classmethod
@@ -153,7 +155,7 @@ class Company:
         e, open_ = from_dict(data, params or load_params(), world or World())
         if e.day == 0 and not open_ and not any(e.jobs.values()):
             e.warm_up_market()                  # a save made before the warm-up existed
-        return cls(e, open_, path, data.get("mission"))
+        return cls(e, open_, path, data.get("mission"), data.get("flights"))
 
     @classmethod
     def load_or_new(cls, path: Path = SAVE_FILE, seed: int = 0, world: Optional[World] = None) -> "Company":
@@ -164,8 +166,8 @@ class Company:
         at most two backups: .bak, and .replaced.bak from Company.new)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dict(to_dict(self.e, self.session_open), mission=self.mission),
-                                  indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(dict(to_dict(self.e, self.session_open), mission=self.mission,
+                                       flights=self.flights[-200:]), indent=1), encoding="utf-8")
         if self.path.exists():
             os.replace(self.path, previous_backup(self.path))
         os.replace(tmp, self.path)
@@ -202,6 +204,7 @@ class Company:
     def skip(self) -> None:
         if not self.session_open:
             raise RuntimeError("no open session")
+        self._not_released()
         if self.mission and self.mission["session"]["legs"]:
             raise RuntimeError("legs were flown this session: end the session instead")
         self.e.end_day(None, None)
@@ -254,13 +257,21 @@ class Company:
             s.update(day=self.e.day, legs=[], block_hours=0.0)
         return s
 
+    def leg_plan(self) -> Optional[dict]:
+        """The SimBrief plan read back for the next leg, if any."""
+        p = (self.mission or {}).get("plan")
+        return p if p and p["leg"] == self.next_leg() else None
+
     def leg_check(self) -> tuple[Optional[Result], str]:
-        """(money for the next leg, "" or why it can't be flown now)."""
+        """(money for the next leg, "" or why it can't be flown now), on SimBrief's
+        block time and fuel once there is a plan, on the board's estimates before."""
         i = self.next_leg()
         if i is None:
             return None, "no accepted mission"
         x, af = self.mission["legs"][i], self._airframe()
-        res = self.e.leg_result(af, self._leg(x), x["revenue_usd"])
+        p = self.leg_plan()
+        res = self.e.leg_result(af, self._leg(x), x["revenue_usd"], p and {
+            "block_hours": p["block_hours"], "fuel_kg": p["fuel_kg"], "payload_kg": p["carried_kg"]})
         if not self.session_open:
             return res, "start a session first"
         s, cap = self._session(), self.e.p["session"]["max_block_hours"]
@@ -271,15 +282,88 @@ class Company:
             return res, "not enough cash and credit for this leg's costs"
         return res, ""
 
+    # -- plan, release, file (docs/acars_design.md) ----------------------------------
+    @property
+    def flight(self) -> Optional[dict]:
+        """The released flight, or None."""
+        return (self.mission or {}).get("flight")
+
+    def _not_released(self) -> None:
+        if self.flight:
+            raise RuntimeError("a flight is released: file its report or cancel the release first")
+
+    def set_plan(self, plan: dict, now: Optional[float] = None) -> str:
+        """Keep the SimBrief plan for the next leg. Returns "" or why it can't be used
+        (then nothing is kept)."""
+        from src.acars.plan import check_plan
+        i = self.next_leg()
+        if i is None:
+            raise RuntimeError("no accepted mission")
+        self._not_released()
+        x = self.mission["legs"][i]
+        why, short = check_plan(plan, x["o"], x["d"], self._airframe().spec.get("simbrief_profile_id"),
+                                x["payload_kg"], now or time.time(), self.e.p["acars"]["plan_max_age_hours"])
+        self.mission["plan"] = None if why else dict(plan, leg=i, short_kg=short, carried_kg=x["payload_kg"] - short)
+        self.save()
+        return why
+
+    def release(self, leave_behind: bool = False, now: Optional[float] = None) -> dict:
+        """Release the next leg for flight. No SimBrief plan, no flight."""
+        self._not_released()
+        res, why = self.leg_check()
+        if res is None or why:
+            raise RuntimeError(why)
+        p, now = self.leg_plan(), now or time.time()
+        if not p:
+            raise RuntimeError("no SimBrief plan for this leg: plan it first")
+        why = self.set_plan(p, now)                # it may have grown too old
+        if why:
+            raise RuntimeError(why)
+        p = self.leg_plan()
+        if p["short_kg"] and not leave_behind:
+            raise ValueError(f"SimBrief carries {p['short_kg'] / 1000:.1f} t less than this leg's cargo: "
+                             "confirm leaving it behind, unpaid")
+        from src.acars.tracker import new_state
+        x, ap = self.mission["legs"][p["leg"]], self.e.w.airports
+        self.mission["flight"] = {
+            "id": time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + f"-{x['o']}-{x['d']}",
+            "leg": p["leg"], "o": x["o"], "d": x["d"], "airframe": self.mission["airframe"],
+            "code": self._airframe().code, "released_at": now, "plan": p, "seq": -1, "final": False,
+            "track": new_state([ap[x["o"]]["lat"], ap[x["o"]]["lon"]], [ap[x["d"]]["lat"], ap[x["d"]]["lon"]])}
+        self.save()
+        return self.mission["flight"]
+
+    def cancel_flight(self) -> None:
+        """Take the release back: nothing is charged and the leg can be flown again."""
+        if not self.flight:
+            raise RuntimeError("no released flight")
+        self.mission["flight"] = None
+        self.save()
+
+    def file_flight(self, actual: dict) -> tuple[Result, bool]:
+        """Settle the released flight on its report. It has happened, so hours and
+        credit don't block it."""
+        if not self.flight:
+            raise RuntimeError("no released flight")
+        self.mission["flight"] = None
+        return self._settle(actual)
+
     def fly_leg(self) -> tuple[Result, bool]:
-        """Settle the next leg with estimated block hours and fuel. Returns
-        (result, mission finished). The session closes after the last leg."""
+        """Settle the next leg with estimates, without a flight (simulations and tests;
+        the board releases and files flights). Returns (result, mission finished)."""
+        self._not_released()
         res, why = self.leg_check()
         if why:
             raise (RuntimeError if res is None or not self.session_open else ValueError)(why)
+        return self._settle(None)
+
+    def _settle(self, actual: Optional[dict]) -> tuple[Result, bool]:
+        """Book the next leg. The session closes after the mission's last leg."""
         i, ms, af = self.next_leg(), self.mission, self._airframe()
         x, last = ms["legs"][i], i == len(ms["legs"]) - 1
-        res = self.e.fly_leg(af, self._leg(x), x["revenue_usd"], charter_done=bool(ms["charter"]) and last)
+        res = self.e.fly_leg(af, self._leg(x), x["revenue_usd"], charter_done=bool(ms["charter"]) and last,
+                             actual=actual)
+        ms["plan"] = None
         x["flown_day"], x["profit"] = self.e.day, round(res.profit)
         ms["block_hours"] += res.block_hours
         s = self._session()
@@ -309,6 +393,7 @@ class Company:
         """Close a session after flying some of the mission's legs; the aircraft waits."""
         if not self.session_open:
             raise RuntimeError("no open session")
+        self._not_released()
         if not self.mission or not self._session()["legs"]:
             raise RuntimeError("no leg flown this session: fly one, or skip the session")
         self._close_session()
@@ -319,6 +404,7 @@ class Company:
         goes back to the market. Closes an open session."""
         if not self.mission:
             raise RuntimeError("no accepted mission")
+        self._not_released()
         e, ms, af = self.e, self.mission, self._airframe()
         for x in ms["legs"]:
             if x["flown_day"] is None:

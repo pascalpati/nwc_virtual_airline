@@ -392,10 +392,11 @@ All in `data/economy.json`. Re-run the stress test after changing any.
 1. **The player loop (built).** `visualisation/dispatch_board.py` is a
    local dispatch board: start a session, see where each aircraft is and
    what it could earn, pick a ranked mission or your own legs, then fly.
-   Flights settle with estimated block hours and fuel for now.
-2. **Settling flights.** Until Newsky is connected, enter the flight by
-   hand (aircraft, legs, block times). Later, read Newsky flight reports.
-   Actual block time and fuel replace the estimates.
+   Each leg needs a SimBrief plan and a release before it is flown.
+2. **Settling flights (built, first real flights still to come).** ACARS
+   (`acars/`, docs/acars_design.md) records the flight; the filed report's
+   block time and fuel replace the estimates. A flight ACARS missed is
+   filed by hand.
 3. **Persistence (built):** `src/economy/state.py` saves the whole company
    (cash, money owed, reputation, aircraft positions and hours, open jobs
    and charters, ledger, random streams) to `data/company/nwc_company.json`

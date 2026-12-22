@@ -34,6 +34,12 @@
     },
     "captain_discount_pct": 5.0
   },
+  "acars": {
+    "_note": "Settling flights on what happened (docs/acars_design.md). plan_max_age_hours: how old a SimBrief plan may be at release (real time). A diversion cuts the leg's revenue and costs a fixed fee, in block hours of hire, to bring aircraft and cargo to the planned destination.",
+    "plan_max_age_hours": 24,
+    "diversion_revenue_cut_pct": 25,
+    "diversion_fee_block_hours": 2
+  },
   "session": {
     "_note": "max_legs: legs in one mission, positioning legs included (2026-12-20: 3)",
     "max_legs": 3,

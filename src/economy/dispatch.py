@@ -230,7 +230,8 @@ def mission_view(co) -> Optional[dict]:
             "session_legs": len(sess["legs"]), "session_block_hours": round(sess["block_hours"], 2),
             "max_block_hours": e.p["session"]["max_block_hours"],
             "next": nxt, "next_profit": round(res.profit) if res else None,
-            "next_cash_cost": round(res.cash_cost) if res else None, "next_blocked": why}
+            "next_cash_cost": round(res.cash_cost) if res else None, "next_blocked": why,
+            "plan": co.leg_plan(), "released": bool(co.flight)}
 
 
 # ── board ────────────────────────────────────────────────────────────────────

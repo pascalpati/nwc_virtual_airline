@@ -76,3 +76,7 @@ data/company/
 *.tfstate.*
 *.tfvars
 tfplan
+
+# ACARS recorder: installed packages and the board address
+acars/node_modules/
+acars/config.json

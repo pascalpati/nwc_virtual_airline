@@ -1,411 +1,24 @@
 ================================================================================
-  VIRTUAL AIRLINE MULTI-AGENT WORKFLOW ORCHESTRATOR — TODO LIST
-  Generated: 2026-04-18
-  Instructions: Mark tasks [ ] = pending, [x] = complete, [/] = in progress
+  NWC (NEW WAVE CARGO) — TASK LIST
+  [ ] pending   [x] complete   [/] in progress        Updated: 2026-12-22
 ================================================================================
 
-================================================================================
-  RECOMMENDED EXECUTION ORDER (9 Phases)
-================================================================================
+  NEXT, IN ORDER
+    1. ACARS phase 1: record a flight and settle the leg from it
+       (14.1-14.3, 14.5, 14.6, 13.4)
+    2. ACARS phase 2: score the flying, feed reputation (14.4, 13.5)
+    3. ACARS phase 3: live map and messages (14.7)
+    Later: 13.6 dispatcher agent, 15.5 Neo4j decision.
 
-  PHASE 1 — FOUNDATION           [Sequential — must be done first]
-    → TASK 1: Project Setup & Configuration
-      Reason: Everything else depends on deps, env vars, and project skeleton.
-
-  PHASE 2 — CORE SERVICES        [Parallel — all 3 can run simultaneously]
-    → TASK 2: Knowledge Graph Setup
-      Reason: Schema and client must exist before any data or tools are built.
-    → TASK 4: LLM Integration Layer
-      Reason: LLM client is needed by MCP tools and agents; independent of graph.
-    → TASK 8: AWS Infrastructure
-      Reason: Provision DynamoDB/S3/SNS/SES early so services are ready when
-              tools need them; does not depend on graph or LLM code.
-
-  PHASE 3 — DATA POPULATION      [Sequential — needs Task 2 complete]
-    → TASK 3: Data Seeding
-      Reason: Seed JSON files and seed script require the graph schema and
-              client (Task 2) to be in place before data can be loaded.
-
-  PHASE 4 — TOOLS LAYER          [Sequential — needs Tasks 2 + 8 complete]
-    → TASK 5: Tools Implementation
-      Reason: flight_calculator needs nothing external; weather_api needs the
-              graph client (Task 2); notification.py needs SNS/SES (Task 8).
-
-  PHASE 5 — MCP SERVER           [Sequential — needs Tasks 3 + 4 + 5 complete]
-    → TASK 11: MCP Server
-      Reason: MCP tools wrap the graph client (Task 2), LLM utilities (Task 4),
-              and all tools (Task 5). Seeded data (Task 3) is needed to test
-              tools end-to-end during development of the MCP server.
-
-  PHASE 6 — AGENTS               [Parallel per agent — needs Task 11 complete]
-    → TASK 6: Agent Development
-      Reason: Agents are thin MCP clients; they require the MCP server (Task 11)
-              and LLM client (Task 4). Each of the 7 agents can be built in
-              parallel by different developers once base_agent.py is done.
-
-  PHASE 7 — REST API             [Parallel per route — needs Task 6 complete]
-    → TASK 7: REST API
-      Reason: API routes are thin wrappers around agents; agents must exist
-              first. Individual route files can be built in parallel.
-
-  PHASE 8 — TESTING              [Incremental throughout; final run after Task 7]
-    → TASK 9: Testing
-      Reason: Write unit tests alongside each component as it is built.
-              Full integration test suite runs after the API is complete.
-              test_mcp_tools.py (Task 11.11) written alongside Task 11.
-
-  PHASE 9 — DEPLOYMENT           [Sequential — do last, all tasks must be done]
-    → TASK 10: Deployment & Validation
-      Reason: Seed graph, run full test suite, deploy to AWS, smoke test
-              endpoints, monitor CloudWatch. Nothing deploys until tests pass.
-
-  KEY DEPENDENCY CHAIN (critical path):
-    Task 1 → Task 2 → Task 3 ─┐
-    Task 1 → Task 4           ├──→ Task 11 → Task 6 → Task 7 → Task 9 → Task 10
-    Task 1 → Task 8 → Task 5 ─┘
-
-================================================================================
-
---------------------------------------------------------------------------------
-TASK 1 — PROJECT SETUP & CONFIGURATION                              [ ] PENDING
---------------------------------------------------------------------------------
-  1.1  [ ] Create requirements.txt (Python deps: neo4j, boto3, anthropic,
-            openai, apscheduler, requests, fastapi, uvicorn, pydantic, pytest,
-            mcp[cli], fastmcp)  ← MCP server + CLI tools added
-  1.2  [ ] Create .env.example with all required env vars:
-            NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD,
-            ANTHROPIC_API_KEY, OPENAI_API_KEY,
-            AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION,
-            OPENWEATHERMAP_API_KEY, SES_SENDER_EMAIL
-  1.3  [ ] Create serverless.yml for AWS Lambda + API Gateway deployment
-  1.4  [ ] Create README.md with setup instructions and architecture overview
-  1.5  [ ] Add .gitignore (exclude .env, __pycache__, *.pyc, .venv)
-
---------------------------------------------------------------------------------
-TASK 2 — KNOWLEDGE GRAPH SETUP (src/knowledge_graph/)              [ ] PENDING
---------------------------------------------------------------------------------
-  2.1  [ ] Create graph_client.py — Neo4j driver wrapper with connect(),
-            run_query(), close() methods
-  2.2  [ ] Create schema.py — Define all 8 node types with properties:
-            Airport, Aircraft, Route, Flight, CrewMember,
-            Passenger, MaintenanceEvent, Weather
-  2.3  [ ] Create relationships.py — Define all 9 edge/relationship types:
-            CONNECTS, OPERATES, ASSIGNED_TO, CREWED_BY, BOOKED_ON,
-            BASED_AT, QUALIFIED_ON, REQUIRES_MAINTENANCE, HAS_WEATHER
-  2.4  [ ] Create constraints.py — Apply Neo4j uniqueness constraints and
-            indexes for fast lookups (icao, registration, flight_number, etc.)
-  2.5  [ ] Create cypher_generator.py — LLM-powered natural language to
-            Cypher query translator using few-shot prompting
-
---------------------------------------------------------------------------------
-TASK 3 — DATA SEEDING (data/ + scripts/)                           [ ] PENDING
---------------------------------------------------------------------------------
-  3.1  [ ] Create data/airports.json — Seed 6 airports:
-            EGLL(LHR), LFPG(CDG), KJFK(JFK), LEMD(MAD), EHAM(AMS), EDDF(FRA)
-  3.2  [ ] Create data/fleet.json — Seed 4 aircraft:
-            G-VAIR001, G-VAIR002 (A350-900), G-VAIR003, G-VAIR004 (A320neo)
-  3.3  [ ] Create data/routes.json — Seed 3 routes:
-            VA101 (LHR-JFK), VA201 (LHR-CDG), VA301 (LHR-MAD)
-  3.4  [ ] Create data/crew.json — Seed pilot and cabin crew members
-            with roles, licenses, base airports, flight hours
-  3.5  [ ] Create data/passengers.json — Seed sample passengers with
-            loyalty tiers and preferences
-  3.6  [ ] Create scripts/seed_graph.py — Script to load all data files
-            into the Neo4j knowledge graph using graph_client
-
---------------------------------------------------------------------------------
-TASK 4 — LLM INTEGRATION LAYER (src/llm/)                         [ ] PENDING
---------------------------------------------------------------------------------
-  4.1  [ ] Create llm_client.py — Unified LLM client supporting:
-            Anthropic (Claude 3.5 Sonnet, Claude 3 Haiku) and
-            OpenAI (GPT-4o, GPT-4o-mini) with model routing
-  4.2  [ ] Create prompt_templates.py — Reusable prompt templates for
-            orchestration, scheduling, customer service, and JSON output
-  4.3  [ ] Create response_parser.py — Parse and validate structured JSON
-            responses from LLM calls using Pydantic models
-
---------------------------------------------------------------------------------
-TASK 5 — TOOLS IMPLEMENTATION (src/tools/)                         [ ] PENDING
---------------------------------------------------------------------------------
-  5.1  [ ] Create simbrief_client.py — SimBrief (Navigraph) API wrapper:
-            - generate_ofp(orig, dest, aircraft_type, date, pax, reg) → XML
-              POST to SimBrief API v1 with all dispatch parameters
-            - fetch_ofp(static_id) → dict
-              GET https://www.simbrief.com/api/xml.fetcher.php
-              Returns: route, fuel, flight_time, alternates, SIDs/STARs
-            - parse_ofp_xml(xml_str) → dict  (structured OFP data)
-            API Key: request via https://www.simbrief.com/home/?page=support
-            Env var: SIMBRIEF_API_KEY, SIMBRIEF_USER_ID
-
-  5.2  [ ] Create newsky_client.py — NewSky Airline Manager API wrapper:
-            - get_fleet() → list[dict]        scope: fleet
-            - get_routes() → list[dict]       scope: schedules
-            - get_schedules() → list[dict]    scope: schedules
-            - get_flights() → list[dict]      scope: flights
-            - get_airports() → list[dict]     scope: airports
-            - sync_to_graph(graph_client)     pull all above → Neo4j upsert
-            API Key: user already has one (NewSky Airline Management → General)
-            Env vars: NEWSKY_API_KEY, NEWSKY_AIRLINE_ID, NEWSKY_API_BASE_URL
-
-  5.3  [ ] Create weather_api.py — Dual weather source:
-            - Primary: AVWX API (aviation METAR/TAF by ICAO)
-              GET https://avwx.rest/api/metar/{icao}
-              Env var: AVWX_API_KEY
-            - Fallback: OpenWeatherMap (if AVWX unavailable)
-              Env var: OPENWEATHERMAP_API_KEY
-            - Returns normalised dict: visibility_km, wind_kt, ceiling_ft
-
-  5.4  [ ] Create scheduler.py — APScheduler setup for time-based triggers:
-            weather polling, NewSky sync, maintenance checks, duty hour resets
-
-  5.5  [ ] Create notification.py — AWS SNS (internal alerts) and
-            AWS SES (customer emails) wrappers for notifications
-
-  5.6  [ ] Create src/config/secrets.py — ✅ DONE
-            Unified secrets loader: .env (dev) / SSM (staging) / Secrets
-            Manager (prod). Singleton pattern, frozen dataclass.
-
---------------------------------------------------------------------------------
-TASK 6 — AGENT DEVELOPMENT (src/agents/)                          [ ] PENDING
---------------------------------------------------------------------------------
-  6.1  [ ] Create base_agent.py — Abstract base class with:
-            run(), log(), call_llm(), query_graph(), notify() methods
-  6.2  [ ] Create orchestrator_agent.py — Central coordinator:
-            routes user requests to specialist agents, resolves conflicts,
-            aggregates responses; uses Claude 3.5 Sonnet
-  6.3  [ ] Create flight_planning_agent.py — Creates flight schedules,
-            optimizes routes, handles delays and reroutings
-  6.4  [ ] Create crew_management_agent.py — Assigns crew to flights,
-            tracks duty hours, handles sick-call replacements,
-            validates type ratings via QUALIFIED_ON relationships
-  6.5  [ ] Create maintenance_agent.py — Tracks aircraft health via
-            hours_since_maintenance, schedules maintenance events,
-            flags grounded aircraft, updates REQUIRES_MAINTENANCE edges
-  6.6  [ ] Create customer_service_agent.py — Handles bookings,
-            rebookings, seat assignments, sends booking confirmations via SES
-  6.7  [ ] Create weather_agent.py — Monitors weather at all airports,
-            generates alerts for low visibility/wind, triggers rerouting
-  6.8  [ ] Create finance_agent.py — Tracks revenue per flight,
-            calculates operational costs, generates cost reports to S3
-
---------------------------------------------------------------------------------
-TASK 7 — REST API (src/api/)                                       [ ] PENDING
---------------------------------------------------------------------------------
-  7.1  [ ] Create app.py — FastAPI application entry point
-  7.2  [ ] Create routes/flights.py — Endpoints: GET /flights,
-            POST /flights, GET /flights/{id}, PATCH /flights/{id}/status
-  7.3  [ ] Create routes/crew.py — Endpoints: GET /crew,
-            POST /crew/assign, GET /crew/{id}/schedule
-  7.4  [ ] Create routes/maintenance.py — Endpoints: GET /maintenance,
-            POST /maintenance/schedule, PATCH /maintenance/{id}/complete
-  7.5  [ ] Create routes/bookings.py — Endpoints: POST /bookings,
-            GET /bookings/{ref}, DELETE /bookings/{ref} (cancel)
-  7.6  [ ] Create routes/weather.py — Endpoint: GET /weather/{icao}
-  7.7  [ ] Create routes/orchestrator.py — Endpoint: POST /ask (natural
-            language query routed to orchestrator agent)
-
---------------------------------------------------------------------------------
-TASK 8 — AWS CLOUD INFRASTRUCTURE                                  [ ] PENDING
---------------------------------------------------------------------------------
-  8.1  [ ] Configure AWS Lambda — Deploy each agent as a Lambda function
-            via serverless.yml; set memory/timeout per agent type
-  8.2  [ ] Configure DynamoDB — Table for session state and conversation
-            history (partition key: session_id, sort key: timestamp)
-  8.3  [ ] Configure S3 — Buckets for: flight logs, finance reports,
-            exported schedules
-  8.4  [ ] Configure SNS — Topics for: maintenance alerts, weather alerts,
-            crew notifications
-  8.5  [ ] Configure SES — Verify sender domain; set up email templates
-            for booking confirmations and alerts
-  8.6  [ ] Configure API Gateway — Link to FastAPI via Lambda proxy
-            integration; set up usage plans and API keys
-
---------------------------------------------------------------------------------
-TASK 9 — TESTING (tests/)                                          [ ] PENDING
---------------------------------------------------------------------------------
-  9.1  [ ] Create tests/test_graph_client.py — Unit tests for Neo4j
-            CRUD operations and query execution
-  9.2  [ ] Create tests/test_flight_calculator.py — Tests for distance,
-            time, and fuel calculations
-  9.3  [ ] Create tests/test_agents.py — Unit tests for each agent using
-            mocked LLM and graph responses
-  9.4  [ ] Create tests/test_api.py — Integration tests for all REST API
-            endpoints using FastAPI TestClient
-  9.5  [ ] Create tests/test_weather_api.py — Tests for weather fetch
-            and graph update logic with mocked HTTP responses
-
---------------------------------------------------------------------------------
-TASK 10 — DEPLOYMENT & VALIDATION                                  [ ] PENDING
---------------------------------------------------------------------------------
-  10.1 [ ] Run scripts/seed_graph.py to populate Neo4j with sample data
-  10.2 [ ] Run full test suite: pytest tests/ -v
-  10.3 [ ] Deploy to AWS: serverless deploy
-  10.4 [ ] Validate all API endpoints via Postman or curl smoke tests
-  10.5 [ ] Monitor Lambda logs in CloudWatch for first 24 hours
-  10.6 [ ] Document API endpoints and update README.md
-
---------------------------------------------------------------------------------
-TASK 11 — MCP SERVER (src/mcp/)                                    [ ] PENDING
---------------------------------------------------------------------------------
-  NOTE: MCP (Model Context Protocol) is the standardised interface that lets
-  Claude and all agents discover and call tools without custom glue code.
-  One central FastMCP server exposes all airline tools grouped by domain.
-  Transport: stdio (local dev / Lambda) or SSE (cloud streaming endpoints).
-
-  11.1 [ ] Create src/mcp/__init__.py
-
-  11.2 [ ] Create src/mcp/server.py — FastMCP server entry point:
-            - Initialise FastMCP("VirtualAirlineMCP")
-            - Import and register all tool modules
-            - Support both stdio and SSE transports
-            - Run: mcp dev src/mcp/server.py (dev inspector)
-
-  11.3 [ ] Create src/mcp/tools/graph_tools.py — Knowledge Graph tools:
-            - query_graph(cypher: str) -> list
-                Run raw Cypher query; returns list of result dicts
-            - get_flight(flight_number: str) -> dict
-                Fetch full Flight node + relationships
-            - get_aircraft(registration: str) -> dict
-                Fetch Aircraft node + current status
-            - get_airport(icao: str) -> dict
-                Fetch Airport node with weather relationship
-            - get_crew_member(employee_id: str) -> dict
-                Fetch CrewMember + QUALIFIED_ON aircraft types
-            - create_flight(details: dict) -> dict
-                Create Flight node + OPERATES/ASSIGNED_TO edges
-            - update_flight_status(flight_number: str, status: str) -> dict
-                Patch Flight.status; trigger downstream agent alerts
-            - assign_crew_to_flight(flight_number: str,
-                employee_id: str, role: str) -> dict
-                Create CREWED_BY edge with duty_start/duty_end
-            - create_booking(pax_id: str, flight_number: str,
-                seat: str, class_: str) -> dict
-                Create BOOKED_ON edge; return booking_ref
-            - cancel_booking(booking_ref: str) -> bool
-                Remove BOOKED_ON edge; trigger refund notification
-
-  11.4 [ ] Create src/mcp/tools/flight_ops_tools.py — Flight Ops tools:
-            - calculate_distance(origin_icao: str,
-                destination_icao: str) -> float
-                Great-circle distance in nautical miles
-            - calculate_flight_time(distance_nm: float,
-                aircraft_type: str) -> float
-                Estimated hours based on cruise speed lookup
-            - get_available_crew(flight_date: str,
-                role: str, base_airport: str) -> list
-                Query graph for crew not on duty that day + correct rating
-            - check_duty_hours(employee_id: str) -> dict
-                Return hours_flown this month vs regulatory cap (900h/yr)
-
-  11.5 [ ] Create src/mcp/tools/weather_tools.py — Weather tools:
-            - get_airport_weather(icao: str) -> dict
-                Fetch from OpenWeatherMap; upsert HAS_WEATHER edge in graph
-            - check_weather_impact(icao: str) -> dict
-                Return severity level (OK / CAUTION / CRITICAL) and reason
-                based on visibility, wind speed, ceiling thresholds
-
-  11.6 [ ] Create src/mcp/tools/maintenance_tools.py — Maintenance tools:
-            - create_maintenance_event(registration: str,
-                event: dict) -> dict
-                Create MaintenanceEvent node + REQUIRES_MAINTENANCE edge
-            - update_maintenance_status(event_id: str,
-                status: str, completed_date: str) -> dict
-                Patch event; if complete reset hours_since_maintenance = 0
-            - get_due_maintenance(threshold_hours: int = 100) -> list
-                Return all aircraft where hours_since_maintenance >= threshold
-
-  11.7 [ ] Create src/mcp/tools/notification_tools.py — Notification tools:
-            - send_crew_alert(employee_id: str, message: str) -> bool
-                Publish to AWS SNS crew-alerts topic
-            - send_customer_email(pax_id: str,
-                template: str, data: dict) -> bool
-                Send via AWS SES; templates: booking_confirm, rebook, cancel
-            - publish_maintenance_alert(registration: str,
-                event_id: str, priority: str) -> bool
-                Publish to AWS SNS maintenance-alerts topic
-
-  11.8 [ ] Create src/mcp/tools/finance_tools.py — Finance tools:
-            - get_flight_revenue(flight_number: str) -> dict
-                Sum BOOKED_ON passenger fares from graph by class
-            - log_operational_cost(flight_number: str,
-                cost_type: str, amount: float) -> bool
-                Write cost record to DynamoDB costs table
-            - get_cost_report(date_from: str, date_to: str) -> dict
-                Aggregate costs from DynamoDB; write summary JSON to S3
-
-  11.9 [ ] Update src/agents/base_agent.py — Replace direct tool imports
-            with MCP client session; agents call tools via:
-            async with mcp.ClientSession(transport) as session:
-                result = await session.call_tool("tool_name", args)
-
-  11.10 [ ] Add MCP dev tooling:
-            - mcp dev src/mcp/server.py   → launch MCP Inspector (browser UI)
-            - mcp install src/mcp/server.py --name "VirtualAirline"
-              → register with Claude Desktop for local testing
-            - Add SSE endpoint for cloud/Lambda transport
-
-  11.11 [ ] Create tests/test_mcp_tools.py — Unit tests for all MCP tools
-            using mocked Neo4j, AWS, and HTTP responses
-
---------------------------------------------------------------------------------
-TASK 12 — FLEET BASES vs SCHEDULED ROUTES (found 2026-12-18)       [ ] PENDING
---------------------------------------------------------------------------------
-  Found with visualisation/local_map.py (July cycle, seed 42): only 11 of the
-  25 active aircraft get a flight. data/routes.json only allows certain
-  aircraft types per route (Newsky airframe groups), and several aircraft are
-  based where no route from their base allows their type, so they can never
-  be planned.
-
-  GAP A — aircraft with NO route for their type from their base (8):
-    Avro RJ100 QT   RJ1HQT  EGNX   (EGNX routes allow B738F/B772F/MD11F)
-    B77F EU 2       B772F   LPPT   (LPPT routes allow B738F/MD11F)
-    B77F EU 5       B772F   LGAV   (LGAV routes allow B738F/MD11F/RJ1HQT)
-    B77F EU 6       B772F   ESSA   (ESSA routes allow B738F only)
-    B77F US 2       B772F   KLAS   (KLAS routes allow B738F only)
-    MD-11 GE EU1    MD11F   EGPH   (EGPH routes allow B738F only)
-    MD-11 GE EU3    MD11F   LFLL   (LFLL routes allow B738F only)
-    MD-11 US 2      MD11F   CYYZ   (CYYZ routes allow B738F only)
-
-  GAP B — contracts with no aircraft based where they fly:
-    - GR-POST-ISL-01 (Athens island mail): the RJ100 is at EGNX, not LGAV;
-      no 737 at LGAV for the Corfu/Rhodes legs.
-    - BOL-SALUD-01 (La Paz airlift): needs a B738F; none is based in South
-      America (737 bases: EDDP, EGNX, ENGM, KBOS, KLAS, LIRF, RJTT).
-
-  GAP C — thin cargo per cycle for widebodies:
-    One cycle (2 jobs per route plus hub bonus) fills a 777F/MD-11 only about
-    30-55%, so many widebody options lose money even before backhauls
-    (e.g. LTFJ->OMDB -$39k, EDDK->LPPT -$18k).
-
-  12.1 [ ] For each Gap A aircraft decide: move its base (fleet.json
-            station_icao) to an airport whose routes allow its type, OR add
-            its type to the routes from its current base in Newsky and re-run
-            scripts/import_newsky_schedules.py. Moving bases is the cheaper
-            fix where the routes are narrowbody-sized (ESSA, KLAS, EGPH, LFLL,
-            CYYZ).
-  12.2 [ ] Base the RJ100 at LGAV (and/or a 737) so the Greek postal
-            contract can be flown.
-  12.3 [ ] Base a B738F at SKBO or SEQM (or reassign one) for the Bolivian
-            contract; check the 737 still has other work from there.
-  12.4 [ ] Tune cargo volume for widebody routes: more or larger jobs per
-            cycle on routes allowing B772F/MD11F (cargo_job_tool.run_cycle /
-            WEIGHT_RANGES), so typical loads reach ~65-75%.
-  12.5 [ ] After each change, re-run:
-              python visualisation/local_map.py --date 2025-07-15 --seed 42
-            and compare planned flights, idle aircraft and plan margin
-            (baseline: 11 flights, $195k profit, 31.3% margin).
-  12.6 [ ] When Neo4j is reachable: python scripts/seed_graph.py, then rebuild
-            and redeploy the Lambdas (scripts/deploy/02_build_package.py and
-            03_deploy_lambdas.py); 02 now ships data/contracts.json.
-  12.7 [x] Start positions (2026-12-19): python visualisation/placement_study.py
-            places each aircraft where it adds most to the best mission of
-            the session (output/placement_study.json, placement_moves.json).
-            Full-year sim, 12 seeds: casual +$0.26M -> +$1.18M median,
-            smart +$1.15M -> +$1.46M; 3 extra aircraft (MD-11 KLAX, MD-11
-            ZSPD, 737 EGNX) add little for casual play (+$0.07M).
-            Applied to data/fleet.json station_icao (22 aircraft moved) and
-            the economy re-tuned: overhead $2,000 -> $5,000/day.
-            Still to do: move the aircraft in Newsky to match (5.2/12.1).
+  REMOVED 2026-12-22 (full text in the Git history of this file)
+    Tasks 1-7, 9, 11: the April plan for a passenger airline (crew,
+      bookings, customer emails, REST API, graph-based agents). The parts
+      that were needed are built; the rest does not fit a one-aircraft
+      cargo company.
+    Tasks 8, 10: AWS set-up and deployment, replaced by Google Cloud
+      (Task 15). The AWS files stay in the repo unchanged.
+    Task 12: fleet bases. Solved by the start positions and the
+      single-aircraft economy; the Newsky part is now 16.1.
 
 --------------------------------------------------------------------------------
 TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROGRESS
@@ -413,18 +26,11 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
   Design: docs/economy_design.md. Parameters: data/economy.json.
   One hired aircraft per session, company time runs on flying sessions,
   persistent cash/receivables/credit line, bankruptcy possible.
-  NOTE: under this model Task 12's base gaps mostly disappear (home bases
-  become starting positions only); keep Task 12 only for the Newsky
-  schedule clean-up.
 
   13.1 [x] Engine (src/economy/engine.py), simulated players
             (src/economy/policies.py), stress test
             (visualisation/economy_sim.py), tuned parameters.
-            Baseline (normal market, 1 year, $1.0M, start positions from
-            12.7, overhead $5,000/day): casual +8% (profile in
-            data/economy.json players.casual), smart +11%, planner +7%,
-            favourite and smart_1 break even, widebody and careless
-            bankrupt; slump: casual -9%, smart_1 bankrupt 8/20.
+            Current balance and results: 13.3e and docs/economy_design.md.
             Missed charters cost no reputation.
   13.2 [x] Save/load company state: src/economy/state.py (Company), saved
             to data/company/nwc_company.json (git-ignored, previous save
@@ -436,14 +42,11 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
             session, ranked options per aircraft (cargo, position+cargo,
             charter, positioning with next-session outlook), custom legs
             with automatic loading, fly or skip. Logic in
-            src/economy/dispatch.py. Flights settle with estimates.
-            Still open: choosing individual jobs by hand; more than two
-            custom legs in the page (the API accepts any number).
+            src/economy/dispatch.py.
   13.3a [x] Plan in SimBrief from the dispatch board (2026-12-20): per-leg
             plans from the JSON IDs (no Neo4j), generated with the Navigraph
-            login or as a pre-filled SimBrief form. Cloud board: form only
-            until the rotating Navigraph token has a home (Secret Manager or
-            the save bucket); needs image v2.
+            login or as a pre-filled SimBrief form. The cloud board has its
+            own Navigraph login since 2026-12-22 (15.8).
   13.3b [x] Weights match SimBrief (2026-12-20): a live OFP (737 ENGM-EKCH)
             planned 21,962 kg where the board offered 23,144. fleet.json now
             copies OEW/MZFW/MTOW/MLW/fuel capacity from each SimBrief profile
@@ -466,27 +69,40 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
             ~10 %); careful play +10-17 % a year. visualisation/
             daily_options.py measures the daily view; see docs/economy_design.md.
   13.3f [x] Missions flown over several sessions (2026-12-20): Accept freezes
-            the cargo; each leg settles when flown ("Leg N flown"); up to
+            the cargo; each leg settles when its report is filed; up to
             3 legs, 14 block hours per session; the aircraft waits for free;
             Abandon returns unflown cargo (-0.5 reputation). Board only: the
             simulated players still fly a mission in one session.
-  13.4 [ ] Manual flight entry to settle a leg (actual block time,
-            fuel) Idea: fill the planned block time
-            and fuel from the SimBrief OFP (fetch_ofp). Until the flight listener (Task 14) is working.
+  13.3g [ ] Choose individual cargo jobs by hand for a custom mission.
+  13.4 [x] File a flight by hand (actual block time, fuel), pre-filled from
+            the SimBrief plan: the fallback when ACARS missed the flight
+            (2026-12-22).
   13.5 [ ] Reputation from flying quality: apply the Task 14 flight score
             (docs/economy_design.md 3.5) to reputation, hard-landing
             inspections, damage charges and the partner's hire rate.
   13.6 [ ] Turn the planning agent into the session dispatcher (suggest
-            aircraft, legs, positioning) instead of a fleet scheduler.
-  13.7 [ ] Re-scope cloud pieces later: cargo generation and job expiry on
-            company time instead of EventBridge real time.
-  13.8 [ ] Re-run python visualisation/economy_sim.py after any change to
-            data/economy.json or the cargo/cost models; keep the baseline
-            above unless deliberately changed.
+            aircraft, legs, positioning) instead of a fleet scheduler. It
+            should read the company save, not Neo4j (see 15.5).
+  13.9 [ ] Automated tests for the economy, the board and the Navigraph
+            sign-in (ACARS and settling a leg: tests/test_acars.py).
+
+  Standing rule: after any change to data/economy.json or the cargo/cost
+  models, re-run python visualisation/economy_sim.py and daily_options.py,
+  and keep the 13.3e results unless deliberately changed.
 
 --------------------------------------------------------------------------------
-TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [ ] PENDING
+TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [/] IN PROGRESS
 --------------------------------------------------------------------------------
+  Design (approved 2026-12-22): docs/acars_design.md. A local recorder
+  pushes flights to the cloud board through an API. No SimBrief plan, no
+  flight. No phone access or control.
+  Phase 1 is built and tested on made-up flights (2026-12-22). Still open:
+  - put it on the cloud board (image v5)
+  - a first real flight in each type (737, 777F, MD-11F, RJ100): fuel,
+    weights, parking brake, engines and touchdown read correctly, also
+    under time acceleration; then set payload_checked for that type in
+    data/acars_profiles.json
+
   A local listener connected to MSFS 2024 over SimConnect. It records each
   flight of a session, writes a flight log that settles the session, and
   scores flying quality for reputation (Task 13.5). Scoring rules:
@@ -502,23 +118,22 @@ TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [ ] PENDING
     (C:/MSFS2024SDK/SimConnectSDK, SimConnect.lib/.dll), polling
     SimConnect_GetNextDispatch; also a first Newsky API call.
 
-  14.1 [ ] Build on the simrate-control pattern: a Node + node-simconnect
-            listener (tray app, optional overlay) that writes JSON flight
-            logs the Python economy reads. Language boundary = the JSON
-            file, so no Python SimConnect wrapper is needed.
+  14.1 [/] Recorder (acars/): Node + node-simconnect, on the
+            simrate-control pattern, no window. Saves to disk first, then
+            sends to the board's API.
             Confirm SimVars on MSFS 2024: position, ALT AGL, IAS/GS, VS,
             G FORCE, PLANE TOUCHDOWN NORMAL VELOCITY + touchdown G, SIM ON
             GROUND, gear, flaps, lights (NAV/BEACON/STROBE/LANDING),
             KOHLSMAN SETTING, STALL/OVERSPEED WARNING, FUEL TOTAL, payload
             station weights / ZFW, TRANSPONDER CODE, SIMULATION RATE,
             ZULU TIME, aircraft TITLE/ATC MODEL.
-  14.2 [ ] Flight phase state machine: preflight, taxi-out, take-off,
+  14.2 [/] Flight phase state machine: preflight, taxi-out, take-off,
             climb, cruise, descent, approach, landing, taxi-in, parked.
             Block off/on and airborne times from ZULU TIME (sim time), so
             sim-rate acceleration is handled; also log the sim-rate
             profile. Higher sample rate below 1,000 ft and on the runway.
-  14.3 [ ] Link to the session: load the planned mission (aircraft, legs,
-            manifest) from the dispatch board (13.3); check aircraft type,
+  14.3 [/] SimBrief plan mandatory for every leg, then Release flight;
+            check aircraft type,
             departure airport, and payload vs manifest; ZFW must not
             change in the air.
   14.4 [ ] Checks as in docs/economy_design.md 3.5: touchdown G bands,
@@ -526,20 +141,21 @@ TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [ ] PENDING
             centreline, gear, runway exit speed, lights, altimeter,
             stall/overspeed, G range, weights/wind, fuel reserve, strikes;
             crash, diversion, 7700 emergency, slew/teleport in the air.
-  14.5 [ ] Flight log (PIREP) as JSON in data/flights/ (git-ignored):
+  14.5 [/] Flight report and log, kept beside the company save:
             times (sim + real), fuel, track, events, landing data, score
             0-10.
-  14.6 [ ] Settle the session from the flight log: sim-time block hours
+  14.6 [/] Settle the session from the flight log: sim-time block hours
             drive the hire bill, actual fuel the fuel bill; diversion,
-            hard-landing (>2.2 g) and crash consequences. Replaces 13.4.
-  14.7 [ ] Live view: position, phase and events on the local map, plus
-            a small overlay like simrate-control's.
+            hard-landing (>2.2 g) and crash consequences. 13.4 stays
+            as the fallback when a flight was not recorded.
+  14.7 [ ] Live view: position, track and phase on the board's map, flight
+            detail page, company messages.
   14.8 [ ] Tests: replay recorded logs through the scorer; compare scores
             with Newsky's for the same flights; give the simulated players
             a flying score and re-run economy_sim.
   14.9 [ ] Newsky side: set the NWC airline SOP to allow time
             acceleration; later read Newsky's flight rating via its API as
-            a cross-check (5.2).
+            a cross-check.
 
 TASK 15 — GOOGLE CLOUD DEPLOYMENT (infra/gcp, started 2026-12-19)   [/] IN PROGRESS
 --------------------------------------------------------------------------------
@@ -554,18 +170,23 @@ TASK 15 — GOOGLE CLOUD DEPLOYMENT (infra/gcp, started 2026-12-19)   [/] IN PRO
   15.3 [x] Terraform: registry with cleanup, save bucket mounted into the
             board, 4 secrets, private board, 4 jobs, 3 schedules (off by
             default), budget alert.
-  15.4 [x] Deployed 2026-12-19 to nwc-virtual-airline: base resources,
+  15.4 [x] First deployed 2026-12-19 to nwc-virtual-airline: base resources,
             image v1 (97 MB), private board on Cloud Run with the save in
             the bucket; opened through the proxy on port 8767.
-  15.5 [ ] Restore Neo4j (AuraDB paused or deleted?), fill the secrets,
-            run the jobs by hand, then enable the schedules.
+  15.5 [ ] Decide on Neo4j and the four cloud agent jobs. Only the old
+            fleet agents use them; the board and the economy do not. Either
+            restore Neo4j (AuraDB paused or deleted?), fill the secrets and
+            enable the schedules, or retire them. Cargo generation and job
+            expiry already run on company time in the board.
   15.6 [ ] Gemini adapter (LLM_PROVIDER=gemini), e.g. gemini-3.5-flash-lite;
-            confirm tool calling with the chosen model.
-  15.7 [ ] Later: a way to open the board from the phone without the proxy
-            (Identity-Aware Proxy or a sign-in), if needed.
+            confirm tool calling with the chosen model. Only worth doing
+            together with 13.6.
+  15.8 [x] Navigraph sign-in on the cloud board (2026-12-22, image v4): token
+            in Secret Manager; a SimBrief plan generated from the cloud.
 
-================================================================================
-  PROGRESS SUMMARY
-  Total Tasks: 62  |  Complete: 0  |  In Progress: 0  |  Pending: 62
-  Last Updated: 2026-04-18
-================================================================================
+--------------------------------------------------------------------------------
+TASK 16 — NEWSKY CLEAN-UP                                          [ ] PENDING
+--------------------------------------------------------------------------------
+  16.1 [ ] Move the aircraft in Newsky to the start positions in
+            data/fleet.json (set 2026-12-19 by visualisation/
+            placement_study.py). From the old Task 12.
