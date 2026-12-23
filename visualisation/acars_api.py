@@ -23,6 +23,7 @@ from src.acars.plan import read_plan
 PROFILES = json.loads((Path(__file__).resolve().parents[1] / "data" / "acars_profiles.json")
                       .read_text(encoding="utf-8"))["types"]
 MAX_UPLOAD = 25_000_000
+TRAIL_NM = 5
 SILENT_S = 60              # no word from the recorder for this long in flight: connection lost
 IDLE_SILENT_S = 150        # it calls once a minute when nothing is released
 CONTACT: dict = {"at": 0.0, "sim": False, "title": ""}     # last word from the recorder
@@ -105,6 +106,14 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
             co().cancel_flight()
             return jsonify(board())
 
+    def trail(fl: dict, x: dict) -> None:
+        """The flown track for the map, a point every few miles."""
+        path = fl.setdefault("path", [])
+        if fl["track"]["phase"] == "waiting":
+            path.clear()
+        elif not path or tracker.nm(*path[-1][:2], x["lat"], x["lon"]) >= TRAIL_NM:
+            path.append([round(x["lat"], 4), round(x["lon"], 4), round(x["alt"])])
+
     # ── what the page shows ──────────────────────────────────────────────────
     def status() -> dict:
         ago = time.time() - CONTACT["at"]
@@ -161,7 +170,7 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
             return {"acars": status(), "flight": None}
         tr, p = fl["track"], fl["plan"]
         x, rec = tr["last"], recorded(fl)
-        v = {"id": fl["id"], "o": fl["o"], "d": fl["d"], "leg": fl["leg"], "plan": p, "phase": tr["phase"],
+        v = {"id": fl["id"], "airframe": fl["airframe"], "code": fl["code"], "path": fl.get("path", []), "o": fl["o"], "d": fl["d"], "leg": fl["leg"], "plan": p, "phase": tr["phase"],
              "label": tracker.label(tr), "final": fl["final"], "recorded": rec, "checks": checks(fl), "live": None,
              "start": {"block_hours": rec["block_hours"] or p["block_hours"],
                        "fuel_kg": rec["fuel_kg"] if rec["fuel_ok"] else p["fuel_kg"],
@@ -242,7 +251,7 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         fl = co().flight
         return jsonify({"flight": fl and {"id": fl["id"], "o": fl["o"], "d": fl["d"], "airframe": fl["airframe"],
                                               "released_at": fl["released_at"]},
-                        "phase": fl and tracker.label(fl["track"]),
+                        "phase": fl and tracker.label(fl["track"]), "seq": fl and max(0, fl["seq"]),
                         "want_recording": bool(fl) and fl["track"]["phase"] == "in" and not fl["final"]})
 
     @app.get("/api/acars/flight")
@@ -261,15 +270,22 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
                 return answer()
             try:
                 seq = int(body["seq"])
-                samples = [tracker.clean(x) for x in body["samples"][:500]]
+                start = int(body.get("from", max(0, fl["seq"])))
+                samples = [tracker.clean(x) if x else None for x in body["samples"][:500]]
             except (KeyError, TypeError, ValueError):
                 return error("bad message")
             if seq <= fl["seq"]:                  # sent twice
                 return answer()
+            # The board restarted and only knows the last saved phase: take nothing
+            # until the recorder, told by "seq", has sent the missing part again.
+            if start > max(0, fl["seq"]):
+                return answer()
+            samples = samples[max(0, fl["seq"]) - start:]
             changed = False
             for x in samples:
                 if x:
                     changed |= tracker.feed(fl["track"], x)
+                    trail(fl, x)
             first, fl["seq"] = fl["seq"] < 0, seq
             if changed or first:
                 fl["final"] = False

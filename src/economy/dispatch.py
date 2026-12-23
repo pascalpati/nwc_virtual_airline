@@ -135,12 +135,23 @@ def session_options(e: Economy, airframe: Optional[str] = None, max_legs: int = 
             if res is None or (not m.charter and res.profit <= 0 and m.legs[0].payload_kg <= 0 < res.payload_kg):
                 continue
             mine.append((m, mission_dict(e, m, res, outlook)))
+        mine = _fewest_legs(mine)
         mine.sort(key=lambda t: t[1]["score"], reverse=True)
         out += _diverse(mine, per_airframe)
-    out.sort(key=lambda t: t[1]["score"], reverse=True)
+    # profitable single legs and charters first, then longer trips, then the rest
+    out.sort(key=lambda t: (t[1]["profit"] > 0, len(t[0].legs) == 1 or bool(t[0].charter), t[1]["score"]), reverse=True)
     for m, d in out:
         _add_ferry(e, m, d)
     return out
+
+
+def _fewest_legs(mine: list[tuple[Mission, dict]]) -> list[tuple[Mission, dict]]:
+    """Lean toward short trips: once an aircraft can make money with n legs,
+    longer cargo trips are left out. The next leg can be chosen after landing,
+    and longer trips can still be built by hand. Charters are always shown."""
+    pays = [len(m.legs) for m, d in mine if d["profit"] > 0 and not m.charter]
+    n = min(pays, default=99)
+    return [(m, d) for m, d in mine if m.charter or len(m.legs) <= n]
 
 
 def _add_ferry(e: Economy, m: Mission, d: dict) -> None:
@@ -156,9 +167,14 @@ def _add_ferry(e: Economy, m: Mission, d: dict) -> None:
 
 
 def _diverse(ranked: list[tuple[Mission, dict]], n: int) -> list[tuple[Mission, dict]]:
-    """Top n, but at most two positioning flights so cargo options stay visible."""
-    keep, pos = [], 0
+    """Top n, but at most two positioning flights so cargo options stay visible,
+    and only the best multi-leg cargo trip."""
+    keep, pos, long = [], 0, 0
     for m, d in ranked:
+        if len(m.legs) > 1 and not m.charter:
+            if long:
+                continue
+            long = 1
         if d["kind"] == "position":
             if pos >= 2:
                 continue

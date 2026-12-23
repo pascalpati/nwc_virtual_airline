@@ -72,7 +72,9 @@ def from_dict(data: dict, params: dict, world: World) -> tuple[Economy, bool]:
     e = Economy(params, world, seed=data["seed"], start=date.fromisoformat(data["start"]), warm_up=False)
     e.day = data["day"]
     e.cash = data["cash"]
-    e.receivables = [tuple(r) for r in data["receivables"]]
+    # shorter payment terms also count for money already owed
+    latest = e.day + params["company"]["receivable_days"]
+    e.receivables = [(min(due, latest), gross, comm) for due, gross, comm in data["receivables"]]
     e.reputation = data["reputation"]
     e.share_base = float(data.get("share_base", params["market"]["share_base"]))
     e.market = data["market"]

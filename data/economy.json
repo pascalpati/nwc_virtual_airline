@@ -4,12 +4,12 @@
     "start_capital_usd": 1000000,
     "credit_line_usd": 500000,
     "credit_interest_pa": 0.12,
-    "overhead_usd_per_day": 10000,
+    "overhead_usd_per_day": 0,
     "sales_commission_pct": 5.0,
     "cargo_insurance_pct_of_revenue": 0.3,
-    "receivable_days": 14,
-    "cash_reserve_days": 14,
-    "_tuning_note": "2026-12-20 retune for a playable board: consolidation 4 (fuller loads, more green options each day) with overhead raised from 5,000 to 10,000 so the year stays at ~10-16 % for careful play. cash_reserve_days: a flight must leave this many days of overhead within the credit line, so profitable play is not bankrupted while customers have yet to pay. Check with visualisation/daily_options.py and economy_sim.py.",
+    "receivable_days": 3,
+    "cash_reserve_usd": 25000,
+    "_tuning_note": "2026-12-20 retune for a playable board: consolidation 4 (fuller loads, more green options each day). 2026-12-23, user's decision: no overhead for opening a session (was 10,000), customers pay after 3 company days (was 14); careful play now earns ~20-26 % of revenue a year instead of ~10-17 % (market.rate_factor 0.92 would bring some of that back). cash_reserve_usd: a flight must leave this much of the credit line free, for interest and small overruns until customers pay. Check with visualisation/daily_options.py and economy_sim.py.",
     "bankruptcy_rule": "cash below minus the credit line at the start of a day, or no affordable hire with cash below zero"
   },
   "hire": {

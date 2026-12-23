@@ -113,7 +113,7 @@ function adopt(info, spare) {
 
 class Recorder {
   constructor(link, sim) {
-    this.link = link; this.sim = sim; this.state = { sim: false, title: '' }; this.flight = null; this.busy = false; this.timer = null; this.trouble = '';
+    this.link = link; this.sim = sim; this.state = { sim: false, title: '' }; this.flight = null; this.busy = false; this.timer = null; this.trouble = ''; this.asked = false;
     sim.on('state', s => { const news = s.sim !== this.state.sim || s.title !== this.state.title; this.state = s; if (s.title && news) log(`Aircraft: ${s.title}`); if (news) this.soon(); });
     sim.on('sample', (x, urgent) => { if (!this.flight) this.unassigned(x, urgent); else if (this.flight.sample(x, urgent)) this.soon(); });
     sim.on('frame', f => { const to = this.flight || this.spare; if (to) to.frame(f); });
@@ -128,6 +128,9 @@ class Recorder {
     if (!this.spare || this.spare.done) {
       if (still || (Math.abs(x.lat) < 0.05 && Math.abs(x.lon) < 0.05)) return;
       this.spare = newSpare();
+    }
+    if (this.asked && !this.spare.warned) {      // not before the board has answered, or failed to
+      this.spare.warned = true;
       log('*** NO RELEASED FLIGHT: this flight will NOT count for the company. ***');
       log(this.trouble ? `*** The board can't be reached (${this.trouble}). ***` : '*** Press "Release flight" on the board before you leave the gate. ***');
       log(`    It is saved in ${this.spare.dir}`);
@@ -146,9 +149,11 @@ class Recorder {
       let a;
       if (f && f.sent < f.live.length) {
         const upto = Math.min(f.live.length, f.sent + BATCH);
-        a = await this.link.call('POST', '/api/acars/live', { flight: f.id, seq: upto, title: this.state.title, samples: f.live.slice(f.sent, upto).filter(Boolean) });
-        f.markSent(upto);
-        if (upto < f.live.length) wait = 0;
+        a = await this.link.call('POST', '/api/acars/live', { flight: f.id, from: f.sent, seq: upto, title: this.state.title, samples: f.live.slice(f.sent, upto) });
+        const lost = a.flight && a.flight.id === f.id && a.seq < upto;
+        if (lost) log('The board restarted: sending it the missing part of the flight again');
+        f.markSent(lost ? a.seq : upto);
+        if (f.sent < f.live.length) wait = 0;
       } else {
         a = await this.link.call('GET', `/api/acars/flight?sim=${this.state.sim ? 1 : 0}&title=${encodeURIComponent(this.state.title)}`);
       }
@@ -166,7 +171,7 @@ class Recorder {
       if (why !== this.trouble) { log(`*** Board: ${why}${this.flight ? ' (the flight is still being saved here)' : ''} ***`); this.trouble = why; }
       wait = args.replay ? 300 : e.refused ? 60000 : 15000;
     }
-    this.busy = false;
+    this.busy = false; this.asked = true;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.talk(), wait);
   }

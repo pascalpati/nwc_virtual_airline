@@ -262,7 +262,8 @@ class Economy:
             self._book("commission", -comm, "sales commission")
             self.totals["commission"] += comm
         # daily overhead and interest on overdraft
-        self._book("overhead", -c["overhead_usd_per_day"])
+        if c["overhead_usd_per_day"]:
+            self._book("overhead", -c["overhead_usd_per_day"])
         self.totals["overhead"] += c["overhead_usd_per_day"]
         if self.cash < 0:
             interest = -self.cash * c["credit_interest_pa"] / 365
@@ -423,11 +424,10 @@ class Economy:
         return Result(revenue, hire, fuel, fees, insurance, commission, bh, ferry, payload, capacity)
 
     def affordable(self, res: Result) -> bool:
-        """The bank lends up to the credit line, but keeps back a few days of
-        overhead: a flight may not leave too little to open the next sessions
-        (customers pay only after receivable_days)."""
+        """The bank lends up to the credit line, less a small reserve: a flight
+        may not leave too little for the days until customers pay."""
         c = self.p["company"]
-        reserve = c.get("cash_reserve_days", 0) * c["overhead_usd_per_day"]
+        reserve = c.get("cash_reserve_usd", 0)
         return self.cash - res.cash_cost >= -c["credit_line_usd"] + reserve
 
     def fly(self, m: Mission) -> Result:

@@ -45,6 +45,7 @@
  #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:999;padding:8px 14px;border-radius:7px;background:#22303a;border:1px solid #33434f;display:none}
  svg text{fill:var(--muted);font-size:10px}
 .cap{color:var(--thin);font-size:12px}
+.plane{width:30px;height:30px;margin:-15px 0 0 -15px;filter:drop-shadow(0 0 3px #000)}
 .lamp{font-size:11px;color:var(--muted);white-space:nowrap} .lamp i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--none);margin-right:5px}
 .lamp.ready i{background:var(--back)} .lamp.recording i{background:var(--good)} .lamp.lost i{background:var(--bad)}
 .flt{margin-top:8px;border:1px solid var(--back);border-radius:7px;padding:8px 10px}
@@ -98,7 +99,7 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_D
   {attribution:'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',maxZoom:16}).addTo(map);
 map.createPane('routes').style.zIndex=350;          // under airports and aircraft (overlay pane is 400)
 const netLayer = L.layerGroup().addTo(map), apLayer = L.layerGroup().addTo(map), chLayer = L.layerGroup().addTo(map),
-      acLayer = L.layerGroup().addTo(map), selLayer = L.layerGroup().addTo(map);
+      acLayer = L.layerGroup().addTo(map), liveLayer = L.layerGroup().addTo(map), selLayer = L.layerGroup().addTo(map);
 
 function gc(a, b, n=40){          // great-circle points, longitudes kept continuous
   const r=Math.PI/180, la1=a.lat*r, lo1=a.lon*r, la2=b.lat*r, lo2=b.lon*r;
@@ -115,7 +116,7 @@ function gc(a, b, n=40){          // great-circle points, longitudes kept contin
 function drawMap(){
   netLayer.clearLayers(); apLayer.clearLayers(); chLayer.clearLayers(); acLayer.clearLayers();
   drawNetwork();
-  const acAt={}; B.airframes.forEach(f=>(acAt[f.location] ||= []).push(f));
+  const acAt={}; B.airframes.forEach(f=>{ if(f.name!==flying()) (acAt[f.location] ||= []).push(f); });   // the one in flight has its own marker
   B.airports.forEach(a=>{
     const rad = a.value>0 ? 4+Math.sqrt(a.value)/28 : 3;
     const m = L.circleMarker([a.lat,a.lon],{radius:Math.min(rad,26),color:a.value>0?'#9fb3c2':'#4a5964',weight:1,fillColor:a.value>0?'#8fa3b3':'#2a343c',fillOpacity:a.value>0?.28:.6}).addTo(apLayer);
@@ -200,7 +201,7 @@ function drawHeader(){
     ? (B.mission&&B.mission.session_legs ? `<button onclick="endSession()">End session</button>` : `<button onclick="skipSession()">Skip session</button>`)
     : `<button class="primary" onclick="startSession()">Start session (day ${c.day+1})</button>`;
   $('#banner').innerHTML = c.bankrupt ? `<div class="banner bad">Cash fell below the credit line: the company is bankrupt. Start a new company with <code>--new</code>.</div>`
-    : c.session_open ? '' : `<div class="banner">Start a session to open company day ${c.day+1}: customers pay what is due, $${fmt(c.overhead_per_day)} overhead is charged, new cargo and charter offers appear.${B.mission?` Your accepted mission continues with leg ${B.mission.next+1}.`:''}</div>`;
+    : c.session_open ? '' : `<div class="banner">Start a session to open company day ${c.day+1}: customers pay what is due,${c.overhead_per_day?` $${fmt(c.overhead_per_day)} overhead is charged,`:''} new cargo and charter offers appear.${B.mission?` Your accepted mission continues with leg ${B.mission.next+1}.`:''}</div>`;
   $('#charters').innerHTML = B.charters.map(ch=>`<div class="charter"><b>Charter offer — ${ch.customer}</b><br>${ch.legs.map(l=>l.join('→')).join(', ')} · pays <b>${usd(ch.price)}</b> · ${ch.types.map(t=>TYPE_NAME[t]||t).join('/')} · ${ch.days_left} day(s) left</div>`).join('');
   drawSpark();
 }
@@ -312,7 +313,7 @@ function showBest(){
   listOptions($('#p-best'), opts, FILTER ? `No option flies through ${FILTER.label} today.`
     : B.company.session_open ? 'Nothing can be flown this session.' : 'No open cargo yet: start a session.');
   const intro = FILTER ? `Options through <b>${FILTER.label}</b>: ${opts.length} of ${ALL.length}. <a href="#" onclick="map.closePopup();return false">Show all</a>`
-    : B.company.session_open ? `All aircraft, up to 4 missions each, best first: ${ALL.length} in total, scroll for more. "Empty" is what the same legs cost flown without cargo. Click one to see it on the map.`
+    : B.company.session_open ? `All aircraft, up to 4 missions each, single legs that make money first: ${ALL.length} in total, scroll for more. Longer trips are listed only for aircraft that can't earn with one leg. "Empty" is what the same legs cost flown without cargo. Click one to see it on the map.`
     : 'Preview of today\'s options. Start a session to fly; new cargo will appear.';
   $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${intro}</div>`);
   if(selected && OPTS[selected] && $('#c-'+selected)){ $('#c-'+selected).classList.add('sel'); $('#d-'+selected).classList.remove('hidden'); }
@@ -327,7 +328,7 @@ function drawFleet(){
    <datalist id="aplist">${B.airports.map(a=>`<option value="${a.icao}">${a.name}</option>`).join('')}</datalist>
    <div id="acopts"></div>
    <table class="list" style="margin-top:8px"><tr><th>Aircraft</th><th>Type</th><th>At</th><th>$/BH</th><th>Hours to check</th></tr>
-   ${rows.map(f=>`<tr class="click" onclick="pickAircraft('${f.name}')"><td>${f.name}</td><td><span class="ac" style="background:${css(TYPE_COL[f.code])}">${TYPE_NAME[f.code]}</span></td><td>${f.location}</td><td>${fmt(f.hire_per_bh)}</td>
+   ${rows.map(f=>`<tr class="click" onclick="pickAircraft('${f.name}')"><td>${f.name}</td><td><span class="ac" style="background:${css(TYPE_COL[f.code])}">${TYPE_NAME[f.code]}</span></td><td>${f.name===flying()?`<b class="pos">${FL.flight.o}→${FL.flight.d}</b>`:f.location}</td><td>${fmt(f.hire_per_bh)}</td>
      <td>${f.available?Math.max(0,f.check_every_bh-f.bh_since_check).toFixed(0):'in check until day '+f.available_day}</td></tr>`).join('')}</table>`;
 }
 async function pickAircraft(name){
@@ -410,7 +411,28 @@ async function flightLoad(){
   try{ FL=await api('/api/flight'); drawFlight(); }catch(e){}
   FL_TIMER=setTimeout(flightLoad, document.hidden?60000 : FL&&FL.flight&&FL.flight.phase!=='in'?5000 : FL&&FL.flight?10000 : 60000);
 }
+// ── the aircraft in flight, on the map ──────────────────────────────────────
+const flying = () => FL&&FL.flight&&FL.flight.live&&FL.flight.phase!=='waiting' ? FL.flight.airframe : null;
+let WAS_FLYING=null;
+function bearing(a,b){ const r=Math.PI/180, d=(b[1]-a[1])*r;
+  return Math.atan2(Math.sin(d)*Math.cos(b[0]*r), Math.cos(a[0]*r)*Math.sin(b[0]*r)-Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos(d))/r; }
+function drawLive(){
+  liveLayer.clearLayers();
+  if(B&&flying()!==WAS_FLYING){ WAS_FLYING=flying(); drawMap(); drawFleet(); }
+  const f=FL.flight, v=f&&f.live; if(!v) return;
+  const dest=AP[f.d], pts=[]; let last=null;
+  [...f.path,[v.lat,v.lon]].forEach(([a,o])=>{ if(last!=null){ while(o-last>180)o-=360; while(o-last<-180)o+=360; } last=o; pts.push([a,o]); });
+  const at=pts[pts.length-1], col=css(TYPE_COL[f.code]);
+  if(pts.length>1) L.polyline(pts,{color:'#ffffff',weight:3,opacity:.9,interactive:false}).addTo(liveLayer);
+  const back=[...pts].reverse().find(p=>Math.hypot(p[0]-at[0],p[1]-at[1])>.02);
+  const dir=back?bearing(back,at):dest?bearing(at,[dest.lat,dest.lon]):0;
+  const svg=`<svg class="plane" viewBox="0 0 24 24" style="transform:rotate(${dir.toFixed(0)}deg)"><path fill="${col}" stroke="#fff" stroke-width=".9" d="M12 1.5c.9 0 1.5 1.2 1.5 2.8v4.9l8 4.8v2l-8-2.4v5l2.3 1.7v1.6L12 20.8l-3.8 1.1v-1.6l2.3-1.7v-5l-8 2.4v-2l8-4.8V4.3c0-1.6.6-2.8 1.5-2.8z"/></svg>`;
+  L.marker(at,{zIndexOffset:1000,icon:L.divIcon({className:'',iconSize:[0,0],html:svg})})
+    .bindTooltip(`<b>${esc(f.plan.callsign)}</b> ${f.o}→${f.d} · ${f.label}<br>${esc(f.airframe)}<br>${fmt(v.alt)} ft · ${fmt(v.gs)} kt · ${fmt(v.togo_nm)} nm to go`,{direction:'top',offset:[0,-14]}).addTo(liveLayer);
+}
+function showPlane(){ const v=FL.flight&&FL.flight.live; if(v) map.setView([v.lat,v.lon],Math.max(map.getZoom(),7)); }
 function drawFlight(){
+  drawLive();
   const a=FL.acars, f=FL.flight; $('#lamp').className='lamp '+a.state; $('#lamp').innerHTML=`<i></i>${LAMP[a.state]}`; $('#lamp').title=a.aircraft||'';
   const box=$('#flight'); if(!box||!f) return;
   const ended=f.phase==='in', key=f.id+f.phase+f.final;
@@ -423,7 +445,7 @@ function drawFlight(){
       :`<div class="muted" style="margin-top:4px">${a.state==='off'?'Start ACARS on the PC with the simulator (acars\\start.cmd).':'Waiting for the aircraft: load it at '+f.o+'.'}</div>`)
    + (f.phase==='waiting'&&f.checks.length?`<div style="margin-top:6px">${f.checks.map(c=>`<div class="${c.ok===false?'cap':'muted'}">${c.ok===false?'⚠':c.ok?'✓':'·'} ${esc(c.text)}</div>`).join('')}</div>`:'')
    + flags + (a.state==='lost'?'<div class="neg">No word from ACARS. It keeps recording on the PC and catches up by itself. If the flight can\'t continue, fly it again or file by hand.</div>':'')
-   + `<div class="row" style="margin-top:8px"><button onclick="cancelFlight()">${f.phase==='waiting'?'Cancel release':'Fly it again'}</button><button onclick="fileByHand()">File by hand</button></div>`;
+   + `<div class="row" style="margin-top:8px"><button onclick="cancelFlight()">${f.phase==='waiting'?'Cancel release':'Fly it again'}</button><span>${v?'<button onclick="showPlane()">Show on map</button> ':''}<button onclick="fileByHand()">File by hand</button></span></div>`;
 }
 function fileByHand(){ $('#flight').dataset.hand=1; drawFlight(); }
 function reportForm(f,hand){

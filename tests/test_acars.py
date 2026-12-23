@@ -177,6 +177,46 @@ class Plans(unittest.TestCase):
         self.assertEqual(get.call_count, 1)               # never asks for the latest plan instead
 
 
+class Rules(unittest.TestCase):
+    """The user's economy decisions of 2026-12-23."""
+
+    def test_opening_a_session_is_free_and_customers_pay_after_3_days(self):
+        co = Company.new(seed=3, path=Path(tempfile.mkdtemp()) / "w.json", world=WORLD)
+        self.addCleanup(shutil.rmtree, co.path.parent, True)
+        cash = co.e.cash
+        co.start_session()
+        self.assertEqual(co.e.cash, cash)
+        co.e.receivables = [(co.e.day + 3, 1000.0, 50.0)]
+        for paid in (0, 0, 950):
+            co.skip()
+            co.start_session()
+            self.assertEqual(co.e.cash - cash, paid)
+
+    def test_money_already_owed_moves_to_3_days(self):
+        co = Company.new(seed=3, path=Path(tempfile.mkdtemp()) / "w.json", world=WORLD)
+        self.addCleanup(shutil.rmtree, co.path.parent, True)
+        co.e.day, co.e.receivables = 5, [(6, 1.0, 0.0), (19, 2.0, 0.0)]
+        co.save()
+        self.assertEqual([r[0] for r in Company.load(co.path, world=WORLD).e.receivables], [6, 8])
+
+    def test_board_leans_to_single_legs(self):
+        from src.economy.engine import Economy, load_params
+        for seed in range(3):
+            e = Economy(load_params(), WORLD, seed)
+            for _ in range(3):
+                e.start_day()
+                by, order = {}, []
+                for m, d in session_options(e, per_airframe=4):
+                    if not m.charter:
+                        by.setdefault(m.airframe.name, []).append((len(m.legs), d["profit"] > 0))
+                        order.append((d["profit"] > 0, len(m.legs) == 1))
+                self.assertEqual(order, sorted(order, reverse=True))
+                for legs in by.values():
+                    if (1, True) in legs:
+                        self.assertEqual({n for n, _ in legs}, {1})
+                    self.assertLessEqual(sum(n > 1 for n, _ in legs), 1)
+
+
 class Board(unittest.TestCase):
     """The API and the money, with SimBrief faked."""
 
@@ -271,6 +311,29 @@ class Board(unittest.TestCase):
         self.assertIsNone(self.c.get("/api/acars/flight").json["flight"])
         self.post("/api/flight/file", code=400)            # can't be filed twice
 
+    def test_board_restart_in_flight(self):
+        """The first real flight (2026-12-23): the cloud board restarted and showed a false jump."""
+        fid = self.released()
+        full = flight(self.ap(self.x["o"]), self.ap(self.x["d"]), air_s=7200)
+        live = [x for i, x in enumerate(full) if i % 15 == 0 or any(x[k] != full[i - 1][k] for k in ("og", "pb", "eng"))]
+        send = lambda a, b: self.post("/api/acars/live", {"flight": fid, "from": a, "seq": b, "samples": live[a:b]})
+        for i in range(0, 300, 10):
+            self.assertEqual(send(i, i + 10)["seq"], i + 10)
+        db.STATE["co"] = self.co = Company.load(self.dir / "w.json", world=WORLD)
+        back = send(300, 310)["seq"]
+        self.assertLess(back, 300)                         # it says what it still has …
+        self.assertEqual(self.co.flight["seq"], back)      # … and didn't take the part after the gap
+        send(back, 310)
+        send(305, 320)                                     # overlapping parts are fine
+        send(320, len(live))
+        tr = self.co.flight["track"]
+        self.assertEqual((tr["phase"], tr["flags"]), ("in", []))
+        path = self.c.get("/api/flight").json["flight"]["path"]         # the map's track has no hole
+        gaps = [T.nm(*a[:2], *b[:2]) for a, b in zip(path, path[1:])]
+        self.assertGreater(len(path), 20)
+        self.assertLess(max(gaps), 3 * (sum(gaps) / len(gaps)) + 5)
+        self.assertAlmostEqual(tr["times"]["on"] - tr["times"]["off"], 7200, delta=15)
+
     def test_diversion_costs(self):
         self.released()
         af, leg, x = self.co._airframe(), self.co._leg(self.x), self.x
@@ -325,6 +388,7 @@ class EndToEnd(Board):
     test_no_plan_no_flight = test_plan_grows_old_before_release = test_less_cargo_needs_a_yes = None
     test_recorded_flight_settles_on_actuals = test_diversion_costs = test_cancel_costs_nothing = None
     test_bad_reports = test_unlikely_fuel_uses_the_plan = test_plan_endpoint = None
+    test_board_restart_in_flight = None
 
     def test_recorder(self):
         from werkzeug.serving import make_server
@@ -342,9 +406,12 @@ class EndToEnd(Board):
             time.sleep(1.5)
             fid = self.released()
             self.wait(lambda: self.co.flight["track"]["phase"] == "off")
+            saved = self.co.flight["seq"]
+            self.wait(lambda: self.co.flight["seq"] > saved + 3)       # well past the last save
             srv.shutdown()
             srv.server_close()                             # the internet goes away in flight …
             time.sleep(2)
+            db.STATE["co"] = self.co = Company.load(self.dir / "w.json", world=WORLD)      # … the board restarts …
             before = self.co.flight["seq"]
             srv = make_server("127.0.0.1", port, db.app, threaded=True)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -355,7 +422,7 @@ class EndToEnd(Board):
             v = r["flight"]
             self.assertAlmostEqual(v["recorded"]["block_hours"], 4200 / 3600, delta=0.02)
             self.assertAlmostEqual(v["recorded"]["fuel_kg"], 4200, delta=25)
-            self.assertEqual(v["recorded"]["landing"]["g"], 1.42)
+            self.assertEqual((v["recorded"]["landing"]["g"], v["recorded"]["flags"]), (1.42, []))
             self.post("/api/flight/file")
             self.assertTrue((self.dir / "flights" / fid / "report.json").exists())
             self.wait(lambda: "closed" in (self.dir / "fl" / "acars.log").read_text(encoding="utf-8"))
@@ -365,6 +432,8 @@ class EndToEnd(Board):
             srv.shutdown()
             srv.server_close()
         self.assertIn("still being saved", out)
+        self.assertIn("sending it the missing part", out)
+        self.assertNotIn("NO RELEASED FLIGHT", out)
 
     def test_flown_while_the_board_is_unreachable(self):
         """Released, but the recorder can't reach the board until after landing: nothing is lost."""

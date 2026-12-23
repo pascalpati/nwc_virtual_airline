@@ -50,7 +50,8 @@ yourself with a partner first officer, which earns a small captain discount
 on the hire. The company is you, a sales agent paid on commission, a small
 operations-control desk (dispatch and flight following), the operator's
 licence and compliance, and outsourced accounting, insurance and handling
-contracts. That is the daily overhead of $10,000, about $3.65M a year.
+contracts. Since 2026-12-23 these cost nothing per session: the user
+dropped the daily overhead.
 
 **Where the aircraft start.** Each pool aircraft starts at the airport in
 `fleet.json` (`station_icao`), chosen by `visualisation/placement_study.py`
@@ -86,7 +87,7 @@ aircraft is expensive.
 At the start of the session:
 1. Customers' payments that have fallen due arrive. The sales commission
    (5% of revenue) is paid out of them.
-2. Daily overhead is charged ($10,000).
+2. Opening a session is free (no overhead since 2026-12-23).
 3. If cash is negative, a day's overdraft interest is charged (12% a year).
 4. The market rate index and the fuel price index each take one random
    step.
@@ -115,14 +116,14 @@ Then you fly:
     - a **positioning (ferry) leg** to any airport within ferry range, empty.
 11. Each leg is settled when it is flown: NWC pays that leg's **hire + fuel
     + fees + cargo insurance** that day (fuel at that day's price). Its
-    revenue becomes money owed, payable 14 days later. You can't accept a
+    revenue becomes money owed, payable 3 days later. You can't accept a
     mission, or fly a leg, if paying would take cash below minus the credit
     line (less the reserve). The hire's minimum block hours apply to the
     whole mission, topped up after its last leg.
 12. **Accepting freezes the cargo:** its jobs leave the market, their price
     is locked at the market index of the day you accept, and they don't
     expire. Between sessions the aircraft waits where it landed **at no
-    cost**: the daily overhead is charged every session anyway. Only one
+    cost**. Only one
     mission is open at a time.
 13. **Abandoning** a mission: cargo already delivered is paid; the rest goes
     back to the market, and reputation drops as for a skipped session
@@ -134,13 +135,13 @@ Then you fly:
 
 | Item | Rule | Share of revenue for the casual player (normal market) |
 |---|---|---|
-| Revenue: cargo jobs | Job price × market index, paid after 14 days | 100% |
-| Revenue: charters | Fixed quote, paid after 14 days | (included) |
+| Revenue: cargo jobs | Job price × market index, paid after 3 days | 100% |
+| Revenue: charters | Fixed quote, paid after 3 days | (included) |
 | Aircraft hire | Rate × max(block hours, minimum) × 0.95 captain discount, paid up front | 35.5% |
 | Fuel | Burn × block hours × departure fuel price × fuel index | 27% |
 | Landing, handling, air-traffic charges | Existing airport fee model | 20% |
 | Sales commission | 5% of revenue, when the customer pays | 4.4% |
-| Daily overhead | $10,000 per company day (was $5,000 when these shares were measured) | ~9% |
+| Daily overhead | None since 2026-12-23 (was $5,000 when these shares were measured) | ~9% |
 | Cargo insurance | 0.3% of revenue | 0.3% |
 | Overdraft interest | 12% a year on negative cash | ~0% |
 | **Net** | | **≈ +8%** |
@@ -159,7 +160,7 @@ markup is highest for widebodies, where the operator carries the most
 capital.
 
 **Company finance:** starting capital $1.0M, a $0.5M credit line at 12%,
-and customers paying in 14 company days. Because hire and fuel are paid up
+and customers paying in 3 company days. Because hire and fuel are paid up
 front and customers pay later, a run of big flights can push cash below
 zero even while the company is profitable. That's working-capital pressure,
 as in real airlines.
@@ -303,32 +304,49 @@ as random cargo changes), a little below the smart player. About 1 year in
 charters offered.
 
 **Results, one year, $1.0M start** (median of 20 runs; net = change in
-equity; normal difficulty, 15 % market share; after the 2026-12-20 retune:
-consolidation 4, overhead $10,000/day, 14-day cash reserve):
+equity; normal difficulty, 15 % market share; after the 2026-12-23 change:
+no overhead, customers pay after 3 days, $25,000 cash reserve):
 
 | Market | Player | Bankrupt | Net (median) | Margin |
 |---|---|---|---|---|
-| normal | smart | 0/20 | +$3.62M | +17.0% |
-| normal | planner | 0/20 | +$2.41M | +14.8% |
-| normal | casual | 0/20 | +$1.45M | +10.4% |
-| normal | smart_1 | 0/20 | +$1.78M | +10.7% |
-| normal | favourite | 0/20 | +$0.42M | +5.4% |
-| normal | widebody | 18/20 | −$1.51M | −33% |
-| normal | careless | 11/20 | −$1.50M | −26% |
-| slump | smart | 0/20 | +$0.37M | +2.9% |
-| slump | casual | 2/20 | −$0.26M | −2.6% |
-| slump | planner | 0/20 | −$0.33M | −3.2% |
-| slump | favourite | 1/20 | −$0.94M | −17% |
-| slump | smart_1 | 7/20 | −$1.23M | −15% |
-| slump | careless | 19/20 | −$1.50M | −52% |
-| boom | smart | 0/20 | +$7.32M | +25.7% |
-| boom | casual | 0/20 | +$3.99M | +21.3% |
-| boom | planner | 0/20 | +$5.25M | +24.5% |
+| normal | smart | 0/20 | +$5.20M | +24.4% |
+| normal | planner | 0/20 | +$3.97M | +25.8% |
+| normal | casual | 0/20 | +$3.17M | +22.7% |
+| normal | smart_1 | 0/20 | +$3.28M | +20.2% |
+| normal | favourite | 0/20 | +$1.98M | +24.0% |
+| normal | widebody | 0/20 | −$0.80M | −3.1% |
+| normal | careless | 0/20 | −$0.48M | −3.0% |
+| slump | smart | 0/20 | +$2.13M | +15.6% |
+| slump | casual | 0/20 | +$1.05M | +11.0% |
+| slump | planner | 0/20 | +$1.61M | +14.3% |
+| slump | favourite | 0/20 | +$0.73M | +14.2% |
+| slump | smart_1 | 0/20 | +$0.87M | +6.9% |
+| slump | widebody | 0/20 | −$1.44M | −29% |
+| slump | careless | 0/20 | −$1.47M | −25% |
+| boom | smart | 0/20 | +$8.89M | +30.6% |
+| boom | casual | 0/20 | +$5.61M | +30.0% |
+| boom | planner | 0/20 | +$7.25M | +32.6% |
 
 **What the player sees each session** (`visualisation/daily_options.py`,
-8 companies x 30 days): before the retune a typical day had 1–2 green
-(profitable) options and 30 % of days had none; now a typical day has
-3–5, about 1 day in 10 has none, and 4 in 5 have two or more.
+5 companies x 30 days): a typical day has 4 green (profitable) options,
+1 day in 10 has none, and 4 in 5 have two or more.
+
+**The 2026-12-23 change (user's decisions).** It replaces the overhead and
+cash reserve of the 2026-12-20 retune below.
+- **No charge for opening a session** (was $10,000). This alone is worth
+  about $1.56M over a year of 156 sessions.
+- **Customers pay after 3 company days** (was 14). Money already owed in an
+  older save moves to 3 days as well.
+- **Cash reserve** is now a fixed $25,000 of the credit line
+  (`company.cash_reserve_usd`), since it can no longer follow the overhead.
+- **The board leans toward single legs.** Once an aircraft can make money
+  with one leg, its longer cargo trips are not listed; an aircraft that
+  can't shows its best longer trip. Profitable single legs and charters come
+  first. Trips of up to 3 legs can still be built by hand.
+- **Effect:** the game is clearly easier. Careful play earns 20–26 % instead
+  of 10–17 %, and no simulated player went bankrupt, not even the careless
+  one. `market.rate_factor` 0.92 would take back part of it (casual player
+  about $3.2M → $2.1M in an 8-run test), at the cost of fewer green options.
 
 **The 2026-12-20 retune.** Playing the board showed mostly red options: with
 a 12–15 % market share each route held about one shipment at a time, so
@@ -356,7 +374,8 @@ made about +$0.26M a year; moving the aircraft to the study's positions
 raised that to about +$1.1M, so the overhead was raised to $5,000 to keep
 the pressure.
 
-**What this shows:**
+**What this shows** (observations from the first tuning, December 2026; the
+table above has the current figures):
 - **Decisions matter more than skill at any single flight.** A player who
   flies one leg from wherever the aircraft happen to be only breaks even in
   a normal year and is the first to go bankrupt in a slump (8 in 20).
