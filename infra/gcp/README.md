@@ -97,6 +97,7 @@ Then, in a normal terminal:
 
 ```powershell
 gcloud run services proxy nwc-board --project nwc-virtual-airline --region us-central1 --port 8767
+# or, for daily use: acars\start.cmd opens the board there and runs ACARS as well
 ```
 
 and browse to http://localhost:8767 (Ctrl+C stops the proxy). Port 8767,

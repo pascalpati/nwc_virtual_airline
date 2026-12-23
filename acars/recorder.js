@@ -187,7 +187,7 @@ class Recorder {
 
 // Only one recorder at a time.
 const lock = net.createServer();
-lock.on('error', () => { console.log('NWC ACARS is already running.'); process.exit(1); });
+lock.on('error', () => { if (!process.env.NWC_START) console.log('NWC ACARS is already running.'); process.exit(3); });
 lock.listen(`\\\\.\\pipe\\${args.pipe}`, () => {
   const board = boardAddress(), link = new Link(board);
   log(`NWC ACARS started, board ${board}`);

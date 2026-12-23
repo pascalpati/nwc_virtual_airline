@@ -100,7 +100,8 @@ TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [/] IN PROG
   pushes flights to the cloud board through an API. No SimBrief plan, no
   flight. No phone access or control.
   Phase 1 is built and tested on made-up flights (2026-12-22). Still open:
-  - (done 2026-12-23) on the cloud board as image v5
+  - (done 2026-12-23) on the cloud board as image v5; v6 the same day (economy changes, map).
+    acars/start.cmd opens the board and runs ACARS in one window
   - a first real flight in each type (737, 777F, MD-11F, RJ100): fuel,
     weights, parking brake, engines and touchdown read correctly, also
     under time acceleration; then set payload_checked for that type in

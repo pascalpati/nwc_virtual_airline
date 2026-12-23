@@ -11,22 +11,23 @@ class Link {
     const u = new URL(this.base);
     this.local = ['localhost', '127.0.0.1'].includes(u.hostname);
     if (!this.local && u.protocol !== 'https:') throw new Error('the board address must start with https://');
-    this.token = null; this.tokenAt = 0;
+    this.token = null; this.tokenAt = 0; this.asking = null;
   }
 
-  _pass(fresh) {
+  pass(fresh) {
     if (this.local) return Promise.resolve(null);
     if (!fresh && this.token && Date.now() - this.tokenAt < TOKEN_MS) return Promise.resolve(this.token);
-    return new Promise((ok, fail) => exec('gcloud auth print-identity-token', { timeout: 60000, windowsHide: true }, (e, out) => {
+    this.asking ||= new Promise((ok, fail) => exec('gcloud auth print-identity-token', { timeout: 60000, windowsHide: true }, (e, out) => {
       if (e || !out.trim()) return fail(new Error('no Google sign-in: run "gcloud auth login" once'));
       this.token = out.trim(); this.tokenAt = Date.now();
       ok(this.token);
-    }));
+    })).finally(() => { this.asking = null; });
+    return this.asking;             // one question at a time, whoever asks
   }
 
   async call(method, path, body, type = 'application/json') {
     for (const fresh of [false, true]) {
-      const pass = await this._pass(fresh), headers = {};
+      const pass = await this.pass(fresh), headers = {};
       if (pass) headers.Authorization = `Bearer ${pass}`;
       if (body !== undefined) headers['Content-Type'] = type;
       const res = await fetch(this.base + path, { method, headers, redirect: 'error', signal: AbortSignal.timeout(60000),
