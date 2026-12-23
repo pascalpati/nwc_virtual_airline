@@ -4,17 +4,18 @@
 //
 //   node recorder.js                       the board in config.json
 //   node recorder.js --board http://127.0.0.1:8766
-//   node recorder.js --replay file.jsonl [--speed 100]     tests, without MSFS
+//   node recorder.js --replay file.jsonl [--speed 100] [--now]     tests, without MSFS
 'use strict';
 const fs = require('fs'), net = require('net'), path = require('path'), zlib = require('zlib');
 const { parseArgs } = require('util');
 const { Link } = require('./link');
 
 const { values: args } = parseArgs({ options: { board: { type: 'string' }, dir: { type: 'string' }, replay: { type: 'string' },
-  speed: { type: 'string', default: '100' }, pipe: { type: 'string', default: 'nwc-acars' } } });
+  speed: { type: 'string', default: '100' }, now: { type: 'boolean', default: false }, pipe: { type: 'string', default: 'nwc-acars' } } });
 const DIR = path.resolve(args.dir || path.join(__dirname, '..', 'data', 'flights'));
 const LIVE_MS = args.replay ? 200 : 15000, IDLE_MS = args.replay ? 300 : 60000, READY_MS = args.replay ? 300 : 15000;
 const BATCH = 400;
+const SPARE = 'UNASSIGNED-', SPARES = 10;    // flights recorded without a release; the newest ones are kept
 
 fs.mkdirSync(DIR, { recursive: true });
 function log(text) {
@@ -80,16 +81,61 @@ class Flight {
   }
 }
 
+// Any flight without a known release is still saved. If the board was only out
+// of reach, what was flown since the release is moved into the released flight.
+const spares = () => fs.readdirSync(DIR).filter(n => n.startsWith(SPARE)).sort();
+function newSpare() {
+  for (const old of spares().slice(0, 1 - SPARES)) fs.rmSync(path.join(DIR, old), { recursive: true, force: true });
+  return new Flight({ id: SPARE + new Date().toISOString().replace(/\D/g, '').slice(0, 14), o: 'not', d: 'released' });
+}
+function adopt(info, spare) {
+  const dir = path.join(DIR, info.id), from = spare ? spare.dir : path.join(DIR, spares().at(-1) || 'none');
+  if (spare) spare.flush();
+  if (fs.existsSync(path.join(dir, 'rec.jsonl')) || !fs.existsSync(path.join(from, 'rec.jsonl'))) return new Flight(info);
+  let kept = 0;
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of ['rec.jsonl', 'live.jsonl']) {
+    let since = false;
+    const lines = fs.readFileSync(path.join(from, name), 'utf8').split('\n').filter(l => {
+      if (!since && l) { try { since = JSON.parse(l).w >= info.released_at; } catch { /* a cut line */ } }
+      return l && since;
+    });
+    if (lines.length) fs.writeFileSync(path.join(dir, name), lines.join('\n') + '\n');
+    kept += lines.length;
+  }
+  const f = new Flight(info);
+  if (!kept) return f;
+  if (spare) for (const k of ['base', 't0', 'seg0', 'lastSeg', 'lastRec', 'lastLive']) f[k] = spare[k];    // the same clock goes on
+  log('The part flown since the release was already saved here and is used');
+  fs.rmSync(from, { recursive: true, force: true });
+  return f;
+}
+
 class Recorder {
   constructor(link, sim) {
     this.link = link; this.sim = sim; this.state = { sim: false, title: '' }; this.flight = null; this.busy = false; this.timer = null; this.trouble = '';
     sim.on('state', s => { const news = s.sim !== this.state.sim || s.title !== this.state.title; this.state = s; if (s.title && news) log(`Aircraft: ${s.title}`); if (news) this.soon(); });
-    sim.on('sample', (x, urgent) => { if (this.flight && this.flight.sample(x, urgent)) this.soon(); });
-    sim.on('frame', f => { if (this.flight) this.flight.frame(f); });
-    setInterval(() => { if (this.flight) this.flight.flush(); }, args.replay ? 100 : 2000);
+    sim.on('sample', (x, urgent) => { if (!this.flight) this.unassigned(x, urgent); else if (this.flight.sample(x, urgent)) this.soon(); });
+    sim.on('frame', f => { const to = this.flight || this.spare; if (to) to.frame(f); });
+    setInterval(() => { const to = this.flight || this.spare; if (to) to.flush(); }, args.replay ? 100 : 2000);
     this.soon();
   }
   soon() { if (!this.busy) { clearTimeout(this.timer); this.timer = setTimeout(() => this.talk(), 0); } }
+
+  // Flying without a released flight: say so clearly, and save it anyway.
+  unassigned(x, urgent) {
+    const still = x.pb && !x.eng && x.gs < 0.5;
+    if (!this.spare || this.spare.done) {
+      if (still || (Math.abs(x.lat) < 0.05 && Math.abs(x.lon) < 0.05)) return;
+      this.spare = newSpare();
+      log('*** NO RELEASED FLIGHT: this flight will NOT count for the company. ***');
+      log(this.trouble ? `*** The board can't be reached (${this.trouble}). ***` : '*** Press "Release flight" on the board before you leave the gate. ***');
+      log(`    It is saved in ${this.spare.dir}`);
+    }
+    this.spare.sample(x, urgent);
+    this.spare.parked = still ? this.spare.parked ?? x.t : null;
+    if (still && x.t - this.spare.parked > 60) { this.spare.flush(); this.spare.done = true; log('Parked. This flight was saved, but it belongs to no leg'); }
+  }
 
   async talk() {
     if (this.busy) return;
@@ -115,7 +161,9 @@ class Recorder {
         this.follow(await this.link.call('POST', `/api/acars/recording?flight=${this.flight.id}`, gz, 'application/gzip'));
       }
     } catch (e) {
-      if (e.message !== this.trouble) { log(`Board: ${e.message}${this.flight ? ' (the flight is still being saved here)' : ''}`); this.trouble = e.message; }
+      const why = e.message === 'fetch failed' ? `no answer from ${this.link.base}: is the board running?`
+        : e.message.endsWith('answered 404') ? `${this.link.base} is an older version without ACARS` : e.message;
+      if (why !== this.trouble) { log(`*** Board: ${why}${this.flight ? ' (the flight is still being saved here)' : ''} ***`); this.trouble = why; }
       wait = args.replay ? 300 : e.refused ? 60000 : 15000;
     }
     this.busy = false;
@@ -126,7 +174,7 @@ class Recorder {
   follow(a) {
     const id = a.flight && a.flight.id;
     if (this.flight && this.flight.id !== id) { this.flight.flush(); log(`Flight ${this.flight.name} closed`); this.flight = null; }
-    if (id && !this.flight) { this.flight = new Flight(a.flight); log(`Flight ${this.flight.name} released: recording`); }
+    if (id && !this.flight) { this.flight = adopt(a.flight, this.spare); this.spare = null; log(`Flight ${this.flight.name} released: recording`); }
     if (a.phase && a.phase !== this.phase) log(`  ${a.phase}`);
     this.phase = a.phase;
   }
@@ -138,9 +186,9 @@ lock.on('error', () => { console.log('NWC ACARS is already running.'); process.e
 lock.listen(`\\\\.\\pipe\\${args.pipe}`, () => {
   const board = boardAddress(), link = new Link(board);
   log(`NWC ACARS started, board ${board}`);
-  const sim = args.replay ? new (require('./replay').Replay)(args.replay, Number(args.speed)) : new (require('./sim').Sim)(log);
+  const sim = args.replay ? new (require('./replay').Replay)(args.replay, Number(args.speed), args.now) : new (require('./sim').Sim)(log);
   const rec = new Recorder(link, sim);
   sim.start(rec);
-  const bye = () => { if (rec.flight) rec.flight.flush(); sim.stop(); process.exit(0); };
+  const bye = () => { const f = rec.flight || rec.spare; if (f) f.flush(); sim.stop(); process.exit(0); };
   process.on('SIGINT', bye); process.on('SIGTERM', bye); process.on('SIGHUP', bye);
 });

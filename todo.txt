@@ -102,6 +102,11 @@ TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [/] IN PROG
     weights, parking brake, engines and touchdown read correctly, also
     under time acceleration; then set payload_checked for that type in
     data/acars_profiles.json
+  First contact with the real simulator (2026-12-23): it connects, names all
+  four aircraft and reads every value. 737 parked at ZSPD: zero-fuel weight
+  equal to the SimBrief plan, fuel and switches believable. That flight
+  wasn't recorded: it was flown from the cloud board (v4, no ACARS).
+  Flights without a release are now saved too, with a clear warning.
 
   A local listener connected to MSFS 2024 over SimConnect. It records each
   flight of a session, writes a flight log that settles the session, and

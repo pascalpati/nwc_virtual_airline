@@ -21,6 +21,10 @@ If the internet or the board goes away, the recorder keeps the flight in
 `data/flights/` and sends it later. If MSFS crashes, start it again close to
 where you were, or fly the leg again.
 
+A flight without a release doesn't count for the company. The recorder warns
+you in its window and still saves it as `data/flights/UNASSIGNED-…` (the ten
+newest are kept).
+
 ## Tests
 
 `npm test` here, and `.venv\Scripts\python -m unittest tests.test_acars` in the

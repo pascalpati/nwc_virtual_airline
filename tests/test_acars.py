@@ -366,6 +366,64 @@ class EndToEnd(Board):
             srv.server_close()
         self.assertIn("still being saved", out)
 
+    def test_flown_while_the_board_is_unreachable(self):
+        """Released, but the recorder can't reach the board until after landing: nothing is lost."""
+        from werkzeug.serving import make_server
+        samples = sorted(flight(self.ap(self.x["o"]), self.ap(self.x["d"]), air_s=3600, frames=True), key=lambda x: x["t"])
+        samples += [dict(samples[-1], t=samples[-1]["t"] + i) for i in range(1, 90)]
+        (self.dir / "in.jsonl").write_text("\n".join(map(json.dumps, samples)), encoding="utf-8")
+        srv = make_server("127.0.0.1", 0, db.app, threaded=True)
+        port = srv.server_port
+        srv.server_close()
+        fid = self.released()
+        node = subprocess.Popen(["node", str(ROOT / "acars" / "recorder.js"), "--board", f"http://127.0.0.1:{port}", "--dir",
+                                 str(self.dir / "fl"), "--replay", str(self.dir / "in.jsonl"), "--speed", "1500", "--now", "--pipe",
+                                 f"nwc-test-{port}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+        log = self.dir / "fl" / "acars.log"
+        srv = None
+        try:
+            self.wait(lambda: log.exists() and "belongs to no leg" in log.read_text(encoding="utf-8"))
+            self.assertEqual(self.co.flight["seq"], -1)
+            srv = make_server("127.0.0.1", port, db.app, threaded=True)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.wait(lambda: self.co.flight["final"])
+            v = self.c.get("/api/flight").json["flight"]
+            self.assertAlmostEqual(v["recorded"]["block_hours"], 4200 / 3600, delta=0.02)
+            self.assertAlmostEqual(v["recorded"]["fuel_kg"], 4200, delta=25)
+            self.assertEqual((v["recorded"]["landing"]["g"], v["recorded"]["flags"]), (1.42, []))
+            self.assertEqual([p.name for p in (self.dir / "fl").iterdir() if p.is_dir()], [fid])
+        finally:
+            node.kill()
+            out = node.communicate()[0]
+            if srv:
+                srv.shutdown()
+                srv.server_close()
+        self.assertIn("NO RELEASED FLIGHT", out)
+        self.assertIn("is the board running", out)
+
+    def test_flown_before_the_release_does_not_count(self):
+        from werkzeug.serving import make_server
+        (self.dir / "in.jsonl").write_text("\n".join(json.dumps(x) for x in flight(self.ap(self.x["o"]), self.ap(self.x["d"]))), encoding="utf-8")
+        srv = make_server("127.0.0.1", 0, db.app, threaded=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        node = subprocess.Popen(["node", str(ROOT / "acars" / "recorder.js"), "--board", f"http://127.0.0.1:{srv.server_port}", "--dir",
+                                 str(self.dir / "fl"), "--replay", str(self.dir / "in.jsonl"), "--speed", "3000", "--now", "--pipe",
+                                 f"nwc-test-{srv.server_port}"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        try:
+            self.wait(lambda: list((self.dir / "fl").glob("UNASSIGNED-*/rec.jsonl")))
+            time.sleep(3)                                  # the replay is over
+            self.released()
+            log = self.dir / "fl" / "acars.log"
+            self.wait(lambda: "released: recording" in log.read_text(encoding="utf-8"))
+            time.sleep(1)
+            self.assertEqual((self.co.flight["track"]["phase"], self.co.flight["seq"]), ("waiting", -1))
+            self.assertTrue(list((self.dir / "fl").glob("UNASSIGNED-*/rec.jsonl")))    # and it isn't deleted
+        finally:
+            node.kill()
+            node.wait()
+            srv.shutdown()
+            srv.server_close()
+
     def wait(self, ok, s=25):
         end = time.time() + s
         while not ok():

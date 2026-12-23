@@ -240,7 +240,8 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
     # ── the recorder ─────────────────────────────────────────────────────────
     def answer():
         fl = co().flight
-        return jsonify({"flight": fl and {"id": fl["id"], "o": fl["o"], "d": fl["d"], "airframe": fl["airframe"]},
+        return jsonify({"flight": fl and {"id": fl["id"], "o": fl["o"], "d": fl["d"], "airframe": fl["airframe"],
+                                              "released_at": fl["released_at"]},
                         "phase": fl and tracker.label(fl["track"]),
                         "want_recording": bool(fl) and fl["track"]["phase"] == "in" and not fl["final"]})
 
