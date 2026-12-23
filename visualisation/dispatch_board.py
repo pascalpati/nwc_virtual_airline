@@ -27,7 +27,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "visualisation")]
 
 from flask import Flask, jsonify, request, send_file  # noqa: E402
 
-from src.economy.dispatch import board, custom_mission, mission_view, session_options  # noqa: E402
+from src.economy.dispatch import board, custom_mission, mission_view, remote_runs, session_options  # noqa: E402
 from src.economy.engine import Leg, Mission  # noqa: E402
 from src.economy.engine import World  # noqa: E402
 from src.economy.state import SAVE_FILE, Company  # noqa: E402
@@ -88,8 +88,7 @@ def api_options():
         if co().mission:                         # one mission at a time
             return jsonify({"options": []})
         airframe = request.args.get("airframe") or None
-        per = 8 if airframe else 4
-        pairs = session_options(co().e, airframe=airframe, per_airframe=per)
+        pairs = session_options(co().e, airframe) + ([] if airframe else remote_runs(co().e))
         return jsonify({"options": _remember(pairs)})
 
 

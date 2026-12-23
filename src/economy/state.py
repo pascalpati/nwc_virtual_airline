@@ -227,6 +227,8 @@ class Company:
             raise RuntimeError("start a session first")
         if self.mission:
             raise RuntimeError("finish or abandon the mission you have accepted first")
+        if m.legs[0].o != m.airframe.location:
+            raise ValueError(f"no aircraft at {m.legs[0].o}: bring one there first")
         res = self.e.evaluate(m, per_leg_cap=True)
         if res is None:
             raise ValueError("mission breaks a physical or session limit")

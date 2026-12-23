@@ -328,8 +328,9 @@ no overhead, customers pay after 3 days, $25,000 cash reserve):
 | boom | planner | 0/20 | +$7.25M | +32.6% |
 
 **What the player sees each session** (`visualisation/daily_options.py`,
-5 companies x 30 days): a typical day has 4 green (profitable) options,
-1 day in 10 has none, and 4 in 5 have two or more.
+5 companies x 30 days): a typical day has 2 profitable runs or charters
+where an aircraft stands, and 1 more that pays after bringing an aircraft
+there. 1 day in 10 has neither. Trips of several runs come on top.
 
 **The 2026-12-23 change (user's decisions).** It replaces the overhead and
 cash reserve of the 2026-12-20 retune below.
@@ -339,10 +340,12 @@ cash reserve of the 2026-12-20 retune below.
   older save moves to 3 days as well.
 - **Cash reserve** is now a fixed $25,000 of the credit line
   (`company.cash_reserve_usd`), since it can no longer follow the overhead.
-- **The board leans toward single legs.** Once an aircraft can make money
-  with one leg, its longer cargo trips are not listed; an aircraft that
-  can't shows its best longer trip. Profitable single legs and charters come
-  first. Trips of up to 3 legs can still be built by hand.
+- **The board lists single cargo runs only** (and charters, as the customer
+  offers them). A run without an aircraft of its type at the airport has a
+  grey badge, the run's own profit, and the total with the best aircraft
+  brought there. The player builds trips of up to 3 legs from the runs; a leg
+  to get to the next run is added when needed, with that route's cargo if
+  there is any.
 - **Effect:** the game is clearly easier. Careful play earns 20–26 % instead
   of 10–17 %, and no simulated player went bankrupt, not even the careless
   one. `market.rate_factor` 0.92 would take back part of it (casual player

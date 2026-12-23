@@ -23,6 +23,7 @@
  .card:hover,.card.sel{border-color:var(--back)} .card .top{display:flex;justify-content:space-between;gap:8px}
  .card .route{font-weight:600} .profit{font-weight:700} .pos{color:var(--good)} .neg{color:var(--bad)}
  .tag{border-radius:4px;padding:0 5px;font-size:11px;color:#0b0f12;font-weight:600;margin-left:4px}
+ .k-away{background:#7d8a94} .trip{border:1px solid var(--good);border-radius:8px;padding:8px 9px 2px;margin-bottom:10px} .sec{margin:10px 2px 6px}
  .k-cargo{background:var(--good)} .k-charter{background:var(--con)} .k-position{background:var(--none);color:var(--text)} .k-position\+cargo{background:var(--back)}
  .detail{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px} .detail table{width:100%;border-collapse:collapse}
  .detail td{padding:2px 4px;white-space:normal;vertical-align:top} td.num{text-align:right}
@@ -30,7 +31,7 @@
  .banner{margin:8px 10px 0;padding:7px 10px;border-radius:7px;background:#2a2316;border:1px solid var(--thin)}
  .banner.bad{background:#2a1716;border-color:var(--bad)}
  select,input{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 7px;font:inherit}
- .builder{display:grid;grid-template-columns:minmax(0,1fr) 78px 78px auto;gap:6px;margin-bottom:8px} .builder select{width:100%;min-width:0}
+ .builder{display:grid;grid-template-columns:minmax(0,1fr) 62px 62px 62px auto;gap:6px;margin-bottom:8px} .builder select{width:100%;min-width:0}
  table.list{width:100%;border-collapse:collapse} table.list td,table.list th{padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
  table.list th{color:var(--muted);font-weight:600} table.list tr.click:hover td{background:#1d262e;cursor:pointer}
  .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--text)}
@@ -56,7 +57,7 @@
 </style></head><body>
 <div id="map"></div>
 <div class="legend"><b>Routes and aircraft</b> (click a type to show/hide its routes):<span id="legchips"></span>
- <br><span class="sw" style="background:var(--good)"></span>a profitable option flies this route today · <span class="sw" style="background:#5b6670"></span>no profit today
+ <br><span class="sw" style="background:var(--good)"></span>a run pays and an aircraft is there · <span class="sw" style="background:#a9b7c2"></span>pays, no aircraft there · <span class="sw" style="background:#5b6670"></span>no profit today
  <br>Dots = aircraft parked (count) · circles = open cargo today · purple dashed = charter offer
  <br>Click a route or airport to list only its options; close the card or click the map to see all.</div>
 <div id="toast"></div>
@@ -70,7 +71,7 @@
  <div id="banner"></div>
  <div id="charters"></div>
  <div id="nav"></div>
- <div class="tabs" id="tabs"><div data-t="best" class="on">Best options</div><div data-t="fleet">Aircraft</div><div data-t="flights">Flights</div><div data-t="log">History</div></div>
+ <div class="tabs" id="tabs"><div data-t="best" class="on">Cargo runs</div><div data-t="fleet">Aircraft</div><div data-t="flights">Flights</div><div data-t="log">History</div></div>
  <div class="pane" id="p-best"></div>
  <div class="pane hidden" id="p-fleet"></div>
  <div class="pane hidden" id="p-flights"></div>
@@ -143,12 +144,12 @@ function drawNetwork(){
   const pairs={};
   B.airports.forEach(a=>Object.entries(a.routes).forEach(([d,ts])=>{ if(!AP[d]) return;
     const k=[a.icao,d].sort().join('-'); const p=(pairs[k] ||= {a:a.icao,b:d,types:new Set()}); ts.forEach(t=>p.types.add(t)); }));
-  const best=routeProfit();
+  const best=routeProfit(true), later=routeProfit(false);
   const ordered=Object.values(pairs).sort((x,y)=>(best[pairKey(x.a,x.b)]>0)-(best[pairKey(y.a,y.b)]>0));   // green on top
   ordered.forEach(p=>{
     const shown=TYPES.filter(t=>p.types.has(t)&&ROUTE_ON.has(t)); if(!shown.length) return;
-    const k=pairKey(p.a,p.b), b=best[k], good=b>0, line=gc(AP[p.a],AP[p.b]);
-    L.polyline(line,{pane:'routes',color:good?css('--good'):'#5b6670',weight:good?2.5:1.5,opacity:good?.9:.6,interactive:false}).addTo(netLayer);
+    const k=pairKey(p.a,p.b), good=best[k]>0, wait=!good&&later[k]>0, b=good?best[k]:later[k]??best[k], line=gc(AP[p.a],AP[p.b]);
+    L.polyline(line,{pane:'routes',color:good?css('--good'):wait?'#a9b7c2':'#5b6670',weight:good?2.5:wait?2:1.5,opacity:good?.9:.6,interactive:false}).addTo(netLayer);
     L.polyline(line,{pane:'routes',color:'#000',weight:12,opacity:0})            // wide invisible line: easier to click
       .bindTooltip(`${p.a}–${p.b} · ${TYPES.filter(t=>p.types.has(t)).map(t=>TYPE_NAME[t]).join(', ')}${b==null?'':` · best option ${kusd(b)}`}`,{sticky:true})
       .bindPopup(()=>routePopup(p, b))
@@ -160,13 +161,13 @@ function drawNetwork(){
 }
 function toggleType(t){ ROUTE_ON.has(t)?ROUTE_ON.delete(t):ROUTE_ON.add(t); drawNetwork(); }
 const pairKey=(a,b)=>[a,b].sort().join('-');
-function routeProfit(){            // best listed option's profit for each route its legs fly
-  const best={}; ALL.forEach(o=>o.legs.forEach(l=>{ const k=pairKey(l.o,l.d); if(best[k]==null||o.profit>best[k]) best[k]=o.profit; })); return best;
+function routeProfit(here){        // best run's profit for each route, with or without an aircraft there
+  const best={}; ALL.filter(o=>o.here===here).forEach(o=>o.legs.forEach(l=>{ const k=pairKey(l.o,l.d); if(best[k]==null||o.profit>best[k]) best[k]=o.profit; })); return best;
 }
 function routePopup(p, b){
   const n=ALL.filter(o=>o.legs.some(l=>pairKey(l.o,l.d)===pairKey(p.a,p.b))).length;
   return `<b>${p.a}–${p.b}</b><br><span class="muted">${TYPES.filter(t=>p.types.has(t)).map(t=>TYPE_NAME[t]).join(', ')}</span>`
-    + `<div style="margin-top:6px">${n?`${n} option(s) fly this route · best <span class="${b>0?'pos':'neg'}">${kusd(b)}</span>`:'No option flies this route today.'}</div>`;
+    + `<div style="margin-top:6px">${n?`${n} run(s) on this route · best <span class="${b>0?'pos':'neg'}">${kusd(b)}</span>`:'No cargo run on this route today.'}</div>`;
 }
 
 function airportPopup(a, acs){
@@ -216,11 +217,17 @@ function drawSpark(){
 
 function card(o){
   const open=B.company.session_open, can=open&&o.affordable&&!B.company.bankrupt;
+  const mine=TRIP&&TRIP.option.id===o.id, away=!o.here&&!mine&&o.here!==undefined, grey=away&&!TRIP, p=o.position;
+  const single=o.legs.length===1&&!o.charter, room=!mine&&single;
+  const add = !room?'' : TRIP ? `<button class="primary" onclick="event.stopPropagation();addRun('${o.id}')">Add to trip</button>`
+      : away ? `<button class="primary" ${p?'':'disabled'} onclick="event.stopPropagation();addRun('${o.id}')">Bring an aircraft here</button>`
+      : `<button onclick="event.stopPropagation();addRun('${o.id}')">Add another run</button>`;
   const extra = o.kind==='position' ? `<span class="muted">outlook from ${o.legs[o.legs.length-1].d}: +${kusd(o.outlook)} next session</span>`
       : `<span class="muted">load ${o.load_pct}%${capTag(o)} · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}${o.ferry_profit==null?'':` · empty ${kusd(o.ferry_profit)}`}</span>`;
   return `<div class="card" id="c-${o.id}" onclick="selectOpt('${o.id}')">
-   <div class="top"><div><span class="route">${o.route}</span><span class="tag k-${o.kind}">${o.kind}</span></div><div class="profit ${o.profit>=0?'pos':'neg'}">${usd(o.profit)}</div></div>
-   <div class="top"><span class="muted">${o.airframe} · ${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} h block</span>${extra}</div>
+   <div class="top"><div><span class="route">${o.route}</span><span class="tag ${grey?'k-away':'k-'+o.kind}">${o.kind}</span></div><div class="profit ${o.profit>=0?'pos':'neg'}">${usd(o.profit)}</div></div>
+   <div class="top"><span class="muted">${o.airframe&&!(TRIP&&!mine)?o.airframe+' · ':''}${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} h block</span>${extra}</div>
+   ${grey?`<div class="muted">${p?`${p.airframe} from ${p.from}, ${fmt(p.nm)} nm ${p.cargo_kg?`with ${(p.cargo_kg/1000).toFixed(1)} t`:'empty'}: <span class="${p.profit>=0?'pos':'neg'}">${usd(p.profit)}</span> in total`:'No aircraft can reach it in one flight today'}</div>`:''}
    <div class="detail hidden" id="d-${o.id}">
     ${o.charter?`<div><b>${o.charter.customer}</b> charter, fixed price ${usd(o.charter.price)}</div>`:''}
     <table>${o.legs.map((l,i)=>`<tr><td>Leg ${i+1}</td><td>${l.o}→${l.d}</td><td class="muted">${l.nm} nm · ${l.block_hours.toFixed(1)} h</td><td class="num">${l.kind==='ferry'?'empty':(l.payload_kg/1000).toFixed(1)+' t loaded'}</td><td class="num">${l.kind==='cargo'?kusd(l.revenue_usd):''}</td></tr>`
@@ -228,11 +235,11 @@ function card(o){
       + (l.note?`<tr><td></td><td colspan="4" class="${l.note_kind==='limit'?'cap':'muted'}">${l.note_kind==='limit'?'⚠ ':''}${l.note}</td></tr>`:'')).join('')}</table>
     <table style="margin-top:4px"><tr><td>Revenue</td><td class="num">${usd(o.revenue)}</td><td>Hire</td><td class="num">${usd(-o.hire)}</td><td>Fuel</td><td class="num">${usd(-o.fuel)}</td></tr>
      <tr><td>Fees</td><td class="num">${usd(-o.fees)}</td><td>Commission</td><td class="num">${usd(-o.commission)}</td><td>Insurance</td><td class="num">${usd(-o.insurance)}</td></tr>
-     <tr><td colspan="6" class="muted">Costs ${usd(o.cash_cost)} (hire, fuel, fees, insurance), paid as each leg is flown. Each leg's revenue is paid 14 company days after it lands.</td></tr></table>
+     <tr><td colspan="6" class="muted">Costs ${usd(o.cash_cost)} (hire, fuel, fees, insurance), paid as each leg is flown. Each leg's revenue is paid ${B.company.receivable_days} company days after it lands.</td></tr></table>
     ${o.ferry_profit==null?'':`<div style="margin-top:4px">Same legs flown empty (ferry only): <span class="neg">${usd(o.ferry_profit)}</span>. Carrying the cargo is <span class="${o.cargo_gain>=0?'pos':'neg'}">${usd(o.cargo_gain)}</span> ${o.cargo_gain>=0?'better':'worse'} than ferrying.</div>`}
-    <div class="row" style="margin-top:6px"><span class="muted">${!open?'Start a session to accept it.':!o.affordable?'Not enough cash and credit.':o.legs.length>1?'Fly the legs now or in later sessions.':''}</span>
-     <span><button onclick="event.stopPropagation();simbrief('${o.id}')">Plan in SimBrief</button>
-     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();accept('${o.id}')">Accept mission</button></span></div>
+    <div class="row" style="margin-top:6px"><span class="muted">${(TRIP&&!mine)||away?'':!open?'Start a session to accept it.':!o.affordable?'Not enough cash and credit.':o.legs.length>1?'Fly the legs now or in later sessions.':''}</span>
+     <span>${add} ${(TRIP&&!mine)||away?'':`<button onclick="event.stopPropagation();simbrief('${o.id}')">Plan in SimBrief</button>
+     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();accept('${o.id}')">Accept</button>`}</span></div>
     <div class="sb" id="sb-${o.id}" onclick="event.stopPropagation()"></div>
    </div></div>`;
 }
@@ -253,6 +260,38 @@ function selectOpt(id){
 function listOptions(target, opts, empty){
   opts.forEach(o=>OPTS[o.id]=o);
   target.innerHTML = opts.length ? opts.map(card).join('') : `<div class="muted">${empty}</div>`;
+}
+
+// ── a trip of several runs, put together by the player ──────────────────────
+let TRIP=null;                                 // {airframe, code, runs:[[from,to]…], option}
+const tripEnd = () => TRIP.runs[TRIP.runs.length-1][1];
+function tripDests(t){                         // legs in between come in by themselves where runs don't connect
+  let here=B.airframes.find(f=>f.name===t.airframe).location; const out=[];
+  t.runs.forEach(([o,d])=>{ if(o!==here) out.push(o); out.push(d); here=d; }); return out;
+}
+async function setTrip(t){
+  if(!t.runs.length){ TRIP=null; selected=null; drawSelection(null); showBest(); return; }
+  const dests=tripDests(t), max=B.company.max_legs;
+  if(dests.length>max){ toast(`A trip has at most ${max} legs, positioning included. Fly this one first, then take the next run.`,5000); return; }
+  try{ const {option}=await api('/api/custom',{airframe:t.airframe,dests}); OPTS[option.id]=option; TRIP={...t,option,room:max-dests.length}; }
+  catch(e){ toast(e.message,5000); return; }
+  selected=TRIP.option.id; showTab('best'); showBest(); $('#p-best').scrollTop=0; drawSelection(TRIP.option);
+}
+function addRun(id){
+  const o=OPTS[id], l=o.legs[0];
+  return setTrip(TRIP ? {...TRIP,runs:[...TRIP.runs,[l.o,l.d]]} : {airframe:o.here?o.airframe:o.position.airframe,code:o.code,runs:[[l.o,l.d]]});
+}
+function tripPanel(){
+  const acs=B.airframes.filter(f=>f.code===TRIP.code&&f.available);
+  return `<div class="trip"><div class="row"><b>Your trip</b><span><button onclick="setTrip({...TRIP,runs:TRIP.runs.slice(0,-1)})">Remove last run</button> <button onclick="setTrip({...TRIP,runs:[]})">Cancel trip</button></span></div>
+   <div style="margin:6px 0">Aircraft <select onchange="setTrip({...TRIP,airframe:this.value}).then(showBest)">${acs.map(f=>`<option ${f.name===TRIP.airframe?'selected':''} value="${f.name}">${f.name} at ${f.location}</option>`).join('')}</select></div>${card(TRIP.option)}</div>`;
+}
+function tripRuns(opts){
+  const end=tripEnd(), had=new Set(TRIP.runs.map(r=>r.join())), runs=opts.filter(o=>o.code===TRIP.code&&o.kind==='cargo'&&!had.has(o.legs[0].o+','+o.legs[0].d));
+  const on=TRIP.room>0?runs.filter(o=>o.legs[0].o===end):[], off=TRIP.room>1?runs.filter(o=>o.legs[0].o!==end&&o.profit>0):[];
+  if(!TRIP.room) return `<div class="muted">The trip has ${B.company.max_legs} legs, the most it can have.</div>`;
+  return `<h4 class="sec">Cargo from ${end}, where the trip ends</h4>${on.map(card).join('')||'<div class="muted">None for this type today.</div>'}`
+    + (off.length?`<h4 class="sec">Cargo elsewhere (adds a leg from ${end} to get there)</h4>${off.map(card).join('')}`:'');
 }
 
 function missionPanel(ms){
@@ -303,20 +342,23 @@ async function loadBest(){
     $('#p-best').innerHTML=`<div class="muted" style="margin:0 2px 8px">Mission accepted: fly its legs in order, now or in later sessions. New options appear once it's finished or abandoned.</div>`+missionPanel(B.mission);
     drawMission(B.mission); return;
   }
-  $('#p-best').innerHTML='<div class="muted">Working out the best missions…</div>';
+  $('#p-best').innerHTML='<div class="muted">Looking for cargo…</div>';
   const {options}=await api('/api/options');
   ALL=options; drawNetwork(); showBest();
 }
 function setFilter(f){ FILTER=f; showTab('best'); showBest(); }
 function showBest(){
-  const opts=FILTER?ALL.filter(FILTER.test):ALL;
-  listOptions($('#p-best'), opts, FILTER ? `No option flies through ${FILTER.label} today.`
-    : B.company.session_open ? 'Nothing can be flown this session.' : 'No open cargo yet: start a session.');
-  const intro = FILTER ? `Options through <b>${FILTER.label}</b>: ${opts.length} of ${ALL.length}. <a href="#" onclick="map.closePopup();return false">Show all</a>`
-    : B.company.session_open ? `All aircraft, up to 4 missions each, single legs that make money first: ${ALL.length} in total, scroll for more. Longer trips are listed only for aircraft that can't earn with one leg. "Empty" is what the same legs cost flown without cargo. Click one to see it on the map.`
-    : 'Preview of today\'s options. Start a session to fly; new cargo will appear.';
-  $('#p-best').insertAdjacentHTML('afterbegin', `<div class="muted" style="margin:0 2px 8px">${intro}</div>`);
-  if(selected && OPTS[selected] && $('#c-'+selected)){ $('#c-'+selected).classList.add('sel'); $('#d-'+selected).classList.remove('hidden'); }
+  const opts=FILTER?ALL.filter(FILTER.test):ALL, box=$('#p-best'), c=B.company; ALL.forEach(o=>OPTS[o.id]=o);
+  const all=FILTER?` Showing only ${FILTER.label}. <a href="#" onclick="map.closePopup();return false">Show all</a>`:'';
+  const note=s=>`<div class="muted" style="margin:0 2px 8px">${s}</div>`;
+  if(TRIP) box.innerHTML=note('Add runs below, or accept the trip as it is.'+all)+tripPanel()+tripRuns(opts);
+  else{
+    const here=opts.filter(o=>o.here), away=opts.filter(o=>!o.here&&o.profit>0);
+    box.innerHTML = note(c.session_open?`Every card is one cargo run. Fly it alone, or add more runs to make a trip of up to ${c.max_legs} legs.${all}`:`Preview of today's cargo. Start a session to fly; new cargo will appear.${all}`)
+      + `<h4 class="sec">An aircraft is there</h4>${here.map(card).join('')||'<div class="muted">No cargo where the aircraft stand.</div>'}`
+      + (away.length?`<h4 class="sec">No aircraft there yet</h4>${note('Profit of the run alone. The second figure includes bringing an aircraft there.')}${away.map(card).join('')}`:'');
+  }
+  if(selected && $('#c-'+selected)){ $('#c-'+selected).classList.add('sel'); $('#d-'+selected).classList.remove('hidden'); }
 }
 
 function drawFleet(){
@@ -324,7 +366,7 @@ function drawFleet(){
   const opts=rows.map(f=>`<option ${f.name===fleetPick?'selected':''} value="${f.name}">${f.name} — ${TYPE_NAME[f.code]} at ${f.location}${f.available?'':' (in check)'}</option>`).join('');
   $('#p-fleet').innerHTML = `
    <div class="builder"><select id="acsel" onchange="pickAircraft(this.value)"><option value="">Choose an aircraft…</option>${opts}</select>
-    <input id="d1" placeholder="to ICAO" list="aplist"><input id="d2" placeholder="then (opt.)" list="aplist"><button onclick="custom()">Price</button></div>
+    <input id="d1" placeholder="to ICAO" list="aplist"><input id="d2" placeholder="then" list="aplist"><input id="d3" placeholder="then" list="aplist"><button onclick="custom()">Price</button></div>
    <datalist id="aplist">${B.airports.map(a=>`<option value="${a.icao}">${a.name}</option>`).join('')}</datalist>
    <div id="acopts"></div>
    <table class="list" style="margin-top:8px"><tr><th>Aircraft</th><th>Type</th><th>At</th><th>$/BH</th><th>Hours to check</th></tr>
@@ -336,12 +378,12 @@ async function pickAircraft(name){
   const f=B.airframes.find(x=>x.name===name); if(AP[f.location]) map.flyTo([AP[f.location].lat,AP[f.location].lon],5,{duration:.4});
   $('#acopts').innerHTML='<div class="muted">Pricing…</div>';
   try{ const {options}=await api('/api/options?airframe='+encodeURIComponent(name));
-    listOptions($('#acopts'), options, f.available?'Nothing worth flying from here; try your own legs above.':'In maintenance.'); }
+    listOptions($('#acopts'), options, f.available?'No cargo from here; try your own legs above.':'In maintenance.'); }
   catch(e){ $('#acopts').innerHTML=`<div class="neg">${e.message}</div>`; }
 }
 async function custom(){
   const name=$('#acsel').value; if(!name){ toast('Choose an aircraft first'); return; }
-  try{ const {option}=await api('/api/custom',{airframe:name,dests:[$('#d1').value,$('#d2').value]});
+  try{ const {option}=await api('/api/custom',{airframe:name,dests:[$('#d1').value,$('#d2').value,$('#d3').value]});
     listOptions($('#acopts'), [option], ''); selected=null; selectOpt(option.id); }
   catch(e){ toast(e.message); }
 }
@@ -361,7 +403,7 @@ function showTab(t){
 document.querySelectorAll('#tabs div').forEach(d=>d.onclick=()=>showTab(d.dataset.t));
 
 function render(board){
-  B=board; AP=Object.fromEntries(B.airports.map(a=>[a.icao,a])); OPTS={}; ALL=[]; FILTER=null; selected=null; selLayer.clearLayers(); map.closePopup();
+  B=board; AP=Object.fromEntries(B.airports.map(a=>[a.icao,a])); OPTS={}; ALL=[]; FILTER=null; TRIP=null; selected=null; selLayer.clearLayers(); map.closePopup();
   drawHeader(); drawMap(); drawFleet(); drawFlights(); drawLog(); loadBest(); flightLoad();
 }
 async function startSession(){ try{ render(await api('/api/session/start',{})); toast('Session open: new cargo and offers are in.'); }catch(e){ toast(e.message); } }

@@ -2,8 +2,9 @@
 
 Turns the company state into plain dicts for the board page:
   board(e)              company figures, aircraft, airports with open cargo, charters
-  session_options(e)    ranked missions per available aircraft: cargo (1–2 legs,
-                        or position + leg), charters, and positioning flights
+  session_options(e)    what the aircraft can fly from where they stand: single
+                        cargo runs, charters and (for one aircraft) positioning
+  remote_runs(e)        single cargo runs where no aircraft of the type stands
   custom_mission(e, …)  any aircraft and up to a few destinations; cargo is
                         loaded automatically on legs scheduled for the type,
                         other legs fly empty (positioning)
@@ -113,45 +114,74 @@ def mission_dict(e: Economy, m: Mission, res: Result, outlook: float = 0.0) -> d
 
 # ── options ──────────────────────────────────────────────────────────────────
 
-def session_options(e: Economy, airframe: Optional[str] = None, max_legs: int = 2,
-                    per_airframe: int = 6) -> list[tuple[Mission, dict]]:
-    """Best missions for each available aircraft (or one), best score first."""
-    out: list[tuple[Mission, dict]] = []
+def session_options(e: Economy, airframe: Optional[str] = None) -> list[tuple[Mission, dict]]:
+    """What can be flown right now, best first: single-leg cargo runs from where
+    the aircraft stand, and charters. Longer trips are the player's to build
+    (custom_mission). Aircraft of one type at one airport are the same offer.
+    For one aircraft: also the best places to position it to."""
+    best: dict = {}
     for af in e.available():
         if airframe and af.name != airframe:
             continue
-        # position + cargo only when the whole trip pays; direct cargo is always
-        # listed (with its "flown empty" comparison) so the player can choose
-        cands: list[tuple[Mission, float]] = [(m, 0.0) for m in _cargo_options(e, af, max_legs, True, 2)]
-        cands += [(m, 0.0) for m in _charter_options(e, af, max_legs)]
-        for x in e.w.routes_from:
-            if x != af.location:
-                future = _best_single_leg_profit(e, af, x)
-                if future > 0:
-                    cands.append((Mission(af, [Leg(af.location, x)]), PLAN_AHEAD_DISCOUNT * future))
-        mine = []
-        for m, outlook in cands:
+        for m in _cargo_options(e, af, 1, False) + _charter_options(e, af, 2):
             res = e.evaluate(m, per_leg_cap=True)        # legs may be flown in different sessions
-            if res is None or (not m.charter and res.profit <= 0 and m.legs[0].payload_kg <= 0 < res.payload_kg):
+            if res is None:
                 continue
-            mine.append((m, mission_dict(e, m, res, outlook)))
-        mine = _fewest_legs(mine)
-        mine.sort(key=lambda t: t[1]["score"], reverse=True)
-        out += _diverse(mine, per_airframe)
-    # profitable single legs and charters first, then longer trips, then the rest
-    out.sort(key=lambda t: (t[1]["profit"] > 0, len(t[0].legs) == 1 or bool(t[0].charter), t[1]["score"]), reverse=True)
+            key = (af.code, id(m.charter)) if m.charter else (af.code, m.legs[0].o, m.legs[0].d)
+            if key not in best or res.profit > best[key][1].profit:
+                best[key] = (m, res)
+    out = [(m, mission_dict(e, m, res)) for m, res in best.values()]
+    out.sort(key=lambda t: t[1]["profit"], reverse=True)
+    if airframe:
+        out += _positioning(e, airframe)
     for m, d in out:
+        d["here"] = True
         _add_ferry(e, m, d)
     return out
 
 
-def _fewest_legs(mine: list[tuple[Mission, dict]]) -> list[tuple[Mission, dict]]:
-    """Lean toward short trips: once an aircraft can make money with n legs,
-    longer cargo trips are left out. The next leg can be chosen after landing,
-    and longer trips can still be built by hand. Charters are always shown."""
-    pays = [len(m.legs) for m, d in mine if d["profit"] > 0 and not m.charter]
-    n = min(pays, default=99)
-    return [(m, d) for m, d in mine if m.charter or len(m.legs) <= n]
+def _positioning(e: Economy, airframe: str, n: int = 4) -> list[tuple[Mission, dict]]:
+    """Empty flights to where this aircraft would find the best cargo."""
+    out = []
+    for af in e.available():
+        for x in e.w.routes_from if af.name == airframe else ():
+            future = _best_single_leg_profit(e, af, x) if x != af.location else 0
+            m = Mission(af, [Leg(af.location, x)])
+            res = e.evaluate(m, per_leg_cap=True) if future > 0 else None
+            if res:
+                out.append((m, mission_dict(e, m, res, PLAN_AHEAD_DISCOUNT * future)))
+    return sorted(out, key=lambda t: t[1]["score"], reverse=True)[:n]
+
+
+def remote_runs(e: Economy) -> list[tuple[Mission, dict]]:
+    """Single-leg cargo runs from airports where no aircraft of the type stands:
+    the run's own result, and under "position" the aircraft that could be
+    brought there at the best total (None: none can reach it in one flight).
+    Not flyable as they are; the player adds them to a trip."""
+    fleet: dict = {}
+    for af in e.available():
+        fleet.setdefault(af.code, []).append(af)
+    out = []
+    for (o, d), jobs in e.jobs.items():
+        for code, afs in fleet.items():
+            if not jobs or not e.w.allowed(code, o, d) or any(a.location == o for a in afs):
+                continue
+            leg = e.fill_leg(code, o, d, set())
+            run = Mission(afs[0], [leg])
+            res = e.evaluate(run, per_leg_cap=True) if leg.payload_kg > 0 else None
+            if res is None:
+                continue
+            x = dict(mission_dict(e, run, res), airframe=None, here=False, position=None, ferry_profit=None, cargo_gain=None)
+            for af in afs:
+                # the way there carries cargo too when that route has some, as in custom_mission
+                way = e.fill_leg(code, af.location, o, set()) if e.w.allowed(code, af.location, o) else Leg(af.location, o)
+                trip = e.evaluate(Mission(af, [way, leg]), per_leg_cap=True)
+                if trip and (x["position"] is None or trip.profit > x["position"]["profit"]):
+                    x["position"] = {"airframe": af.name, "from": af.location, "nm": round(e.w.nm(af.location, o)),
+                                     "cargo_kg": round(way.payload_kg), "profit": round(trip.profit)}
+            out.append((run, x))
+    out.sort(key=lambda t: t[1]["profit"], reverse=True)
+    return out
 
 
 def _add_ferry(e: Economy, m: Mission, d: dict) -> None:
@@ -164,25 +194,6 @@ def _add_ferry(e: Economy, m: Mission, d: dict) -> None:
     if res is not None:
         d["ferry_profit"] = round(res.profit)
         d["cargo_gain"] = d["profit"] - d["ferry_profit"]
-
-
-def _diverse(ranked: list[tuple[Mission, dict]], n: int) -> list[tuple[Mission, dict]]:
-    """Top n, but at most two positioning flights so cargo options stay visible,
-    and only the best multi-leg cargo trip."""
-    keep, pos, long = [], 0, 0
-    for m, d in ranked:
-        if len(m.legs) > 1 and not m.charter:
-            if long:
-                continue
-            long = 1
-        if d["kind"] == "position":
-            if pos >= 2:
-                continue
-            pos += 1
-        keep.append((m, d))
-        if len(keep) == n:
-            break
-    return keep
 
 
 def custom_mission(e: Economy, airframe: str, dests: list[str]) -> tuple[Optional[Mission], Optional[dict], str]:
@@ -284,7 +295,8 @@ def board(e: Economy, session_open: bool) -> dict:
             "headroom": round(e.cash + c["credit_line_usd"]),
             "reputation": round(e.reputation, 1), "market_share_pct": round(100 * e.market_share, 1),
             "market_index": round(e.market, 3), "fuel_index": round(e.fuel_index, 3),
-            "overhead_per_day": c["overhead_usd_per_day"],
+            "overhead_per_day": c["overhead_usd_per_day"], "receivable_days": c["receivable_days"],
+            "max_legs": e.p["session"]["max_legs"],
             "start_capital": c["start_capital_usd"],
         },
         "airframes": [{"name": a.name, "code": a.code, "location": a.location,

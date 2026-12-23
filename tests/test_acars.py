@@ -199,22 +199,33 @@ class Rules(unittest.TestCase):
         co.save()
         self.assertEqual([r[0] for r in Company.load(co.path, world=WORLD).e.receivables], [6, 8])
 
-    def test_board_leans_to_single_legs(self):
-        from src.economy.engine import Economy, load_params
+    def test_board_lists_single_runs_and_the_player_builds_trips(self):
+        from src.economy.dispatch import custom_mission, remote_runs
+        trips = 0
         for seed in range(3):
-            e = Economy(load_params(), WORLD, seed)
-            for _ in range(3):
-                e.start_day()
-                by, order = {}, []
-                for m, d in session_options(e, per_airframe=4):
-                    if not m.charter:
-                        by.setdefault(m.airframe.name, []).append((len(m.legs), d["profit"] > 0))
-                        order.append((d["profit"] > 0, len(m.legs) == 1))
-                self.assertEqual(order, sorted(order, reverse=True))
-                for legs in by.values():
-                    if (1, True) in legs:
-                        self.assertEqual({n for n, _ in legs}, {1})
-                    self.assertLessEqual(sum(n > 1 for n, _ in legs), 1)
+            co = Company.new(seed=seed, path=Path(tempfile.mkdtemp()) / "w.json", world=WORLD)
+            self.addCleanup(shutil.rmtree, co.path.parent, True)
+            co.start_session()
+            e, seen = co.e, set()
+            for m, d in session_options(e):
+                self.assertTrue(d["here"] and (m.charter or len(m.legs) == 1))
+                self.assertEqual(m.legs[0].o, m.airframe.location)
+                if not m.charter:
+                    self.assertNotIn((d["code"], d["route"]), seen)
+                    seen.add((d["code"], d["route"]))
+            for m, d in remote_runs(e):
+                self.assertFalse(d["here"])
+                self.assertEqual(len(m.legs), 1)
+                self.assertFalse(any(a.location == m.legs[0].o and a.code == d["code"] for a in e.available()))
+                self.assertNotIn((d["code"], d["route"]), seen)
+                with self.assertRaises(ValueError):          # not without an aircraft there
+                    co.accept(m)
+                if d["position"]:                            # what the card promises is what the trip gives
+                    _, x, err = custom_mission(e, d["position"]["airframe"], [m.legs[0].o, m.legs[0].d])
+                    self.assertEqual((err, x["profit"]), ("", d["position"]["profit"]))
+                    trips += 1
+            self.assertIsNone(co.mission)
+        self.assertGreater(trips, 20)
 
 
 class Board(unittest.TestCase):

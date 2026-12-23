@@ -66,7 +66,8 @@ TASK 13 — SINGLE-AIRCRAFT COMPANY ECONOMY (designed 2026-12-19)    [/] IN PROG
   13.3e [x] Retuned for a playable board (2026-12-20): consolidation 4,
             best-paying load, overhead $10,000/day, 14-day cash reserve.
             Changed 2026-12-23: no overhead, customers pay after 3 days,
-            the board leans to single legs, aircraft in flight on the map.
+            the board lists single cargo runs (grey: no aircraft there) and
+            the player builds trips from them, aircraft in flight on the map.
             Easier game: careful play earns 20-26 % (was 10-17 %).
             Typical day 3-5 green options (was 1-2; days with none 30 % ->
             ~10 %); careful play +10-17 % a year. visualisation/
