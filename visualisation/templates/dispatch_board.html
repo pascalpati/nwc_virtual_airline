@@ -57,7 +57,7 @@
 </style></head><body>
 <div id="map"></div>
 <div class="legend"><b>Routes and aircraft</b> (click a type to show/hide its routes):<span id="legchips"></span>
- <br><span class="sw" style="background:var(--good)"></span>a run pays and an aircraft is there · <span class="sw" style="background:#a9b7c2"></span>pays, no aircraft there · <span class="sw" style="background:#5b6670"></span>no profit today
+ <br><span class="sw" style="background:var(--good)"></span>a run pays and an aircraft is there · <span class="sw" style="background:#a9b7c2"></span>pays after bringing an aircraft there · <span class="sw" style="background:#5b6670"></span>no profit today
  <br>Dots = aircraft parked (count) · circles = open cargo today · purple dashed = charter offer
  <br>Click a route or airport to list only its options; close the card or click the map to see all.</div>
 <div id="toast"></div>
@@ -162,7 +162,7 @@ function drawNetwork(){
 function toggleType(t){ ROUTE_ON.has(t)?ROUTE_ON.delete(t):ROUTE_ON.add(t); drawNetwork(); }
 const pairKey=(a,b)=>[a,b].sort().join('-');
 function routeProfit(here){        // best run's profit for each route, with or without an aircraft there
-  const best={}; ALL.filter(o=>o.here===here).forEach(o=>o.legs.forEach(l=>{ const k=pairKey(l.o,l.d); if(best[k]==null||o.profit>best[k]) best[k]=o.profit; })); return best;
+  const best={}; ALL.filter(o=>o.here===here&&(here||o.position)).forEach(o=>o.legs.forEach(l=>{ const k=pairKey(l.o,l.d), p=here?o.profit:o.position.profit; if(best[k]==null||p>best[k]) best[k]=p; })); return best;
 }
 function routePopup(p, b){
   const n=ALL.filter(o=>o.legs.some(l=>pairKey(l.o,l.d)===pairKey(p.a,p.b))).length;
@@ -217,18 +217,19 @@ function drawSpark(){
 
 function card(o){
   const open=B.company.session_open, can=open&&o.affordable&&!B.company.bankrupt;
-  const mine=TRIP&&TRIP.option.id===o.id, away=!o.here&&!mine&&o.here!==undefined, grey=away&&!TRIP, p=o.position;
+  const mine=TRIP&&TRIP.option.id===o.id, away=!o.here&&!mine&&o.here!==undefined, grey=away&&!TRIP, p=o.position, main=grey&&p?p.profit:o.profit;   // grey: with bringing an aircraft there
   const single=o.legs.length===1&&!o.charter, room=!mine&&single;
   const add = !room?'' : TRIP ? `<button class="primary" onclick="event.stopPropagation();addRun('${o.id}')">Add to trip</button>`
       : away ? `<button class="primary" ${p?'':'disabled'} onclick="event.stopPropagation();addRun('${o.id}')">Bring an aircraft here</button>`
       : `<button onclick="event.stopPropagation();addRun('${o.id}')">Add another run</button>`;
   const extra = o.kind==='position' ? `<span class="muted">outlook from ${o.legs[o.legs.length-1].d}: +${kusd(o.outlook)} next session</span>`
-      : `<span class="muted">load ${o.load_pct}%${capTag(o)} · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}${o.ferry_profit==null?'':` · empty ${kusd(o.ferry_profit)}`}</span>`;
+      : `<span class="muted">load ${o.load_pct}%${capTag(o)}${grey?'':` · margin ${o.margin_pct==null?'–':o.margin_pct+'%'}`}${o.ferry_profit==null?'':` · empty ${kusd(o.ferry_profit)}`}</span>`;
   return `<div class="card" id="c-${o.id}" onclick="selectOpt('${o.id}')">
-   <div class="top"><div><span class="route">${o.route}</span><span class="tag ${grey?'k-away':'k-'+o.kind}">${o.kind}</span></div><div class="profit ${o.profit>=0?'pos':'neg'}">${usd(o.profit)}</div></div>
+   <div class="top"><div><span class="route">${o.route}</span><span class="tag ${grey?'k-away':'k-'+o.kind}">${o.kind}</span></div><div class="profit ${main>=0?'pos':'neg'}">${usd(main)}</div></div>
    <div class="top"><span class="muted">${o.airframe&&!(TRIP&&!mine)?o.airframe+' · ':''}${TYPE_NAME[o.code]} · ${o.block_hours.toFixed(1)} h block</span>${extra}</div>
-   ${grey?`<div class="muted">${p?`${p.airframe} from ${p.from}, ${fmt(p.nm)} nm ${p.cargo_kg?`with ${(p.cargo_kg/1000).toFixed(1)} t`:'empty'}: <span class="${p.profit>=0?'pos':'neg'}">${usd(p.profit)}</span> in total`:'No aircraft can reach it in one flight today'}</div>`:''}
+   ${grey?`<div class="muted">${p?`Best option: bring <b>${p.airframe}</b> from ${p.from} (${fmt(p.nm)} nm ${p.cargo_kg?`with ${(p.cargo_kg/1000).toFixed(1)} t of cargo`:'empty'}). The run alone makes ${usd(o.profit)}.`:'No aircraft can reach it in one flight today. The figure is for the run alone.'}</div>`:''}
    <div class="detail hidden" id="d-${o.id}">
+    ${grey?'<div class="muted">The run alone, without bringing the aircraft:</div>':''}
     ${o.charter?`<div><b>${o.charter.customer}</b> charter, fixed price ${usd(o.charter.price)}</div>`:''}
     <table>${o.legs.map((l,i)=>`<tr><td>Leg ${i+1}</td><td>${l.o}→${l.d}</td><td class="muted">${l.nm} nm · ${l.block_hours.toFixed(1)} h</td><td class="num">${l.kind==='ferry'?'empty':(l.payload_kg/1000).toFixed(1)+' t loaded'}</td><td class="num">${l.kind==='cargo'?kusd(l.revenue_usd):''}</td></tr>`
       + (l.jobs.length?`<tr><td></td><td colspan="4" class="muted">${summJobs(l.jobs)}</td></tr>`:'')
@@ -353,10 +354,10 @@ function showBest(){
   const note=s=>`<div class="muted" style="margin:0 2px 8px">${s}</div>`;
   if(TRIP) box.innerHTML=note('Add runs below, or accept the trip as it is.'+all)+tripPanel()+tripRuns(opts);
   else{
-    const here=opts.filter(o=>o.here), away=opts.filter(o=>!o.here&&o.profit>0);
+    const here=opts.filter(o=>o.here), total=o=>o.position?o.position.profit:-Infinity, away=opts.filter(o=>!o.here&&o.profit>0).sort((a,b)=>total(b)-total(a));
     box.innerHTML = note(c.session_open?`Every card is one cargo run. Fly it alone, or add more runs to make a trip of up to ${c.max_legs} legs.${all}`:`Preview of today's cargo. Start a session to fly; new cargo will appear.${all}`)
       + `<h4 class="sec">An aircraft is there</h4>${here.map(card).join('')||'<div class="muted">No cargo where the aircraft stand.</div>'}`
-      + (away.length?`<h4 class="sec">No aircraft there yet</h4>${note('Profit of the run alone. The second figure includes bringing an aircraft there.')}${away.map(card).join('')}`:'');
+      + (away.length?`<h4 class="sec">No aircraft there yet</h4>${note('The profit includes bringing an aircraft there. Where that loses money, adding another run to the trip may still make it pay.')}${away.map(card).join('')}`:'');
   }
   if(selected && $('#c-'+selected)){ $('#c-'+selected).classList.add('sel'); $('#d-'+selected).classList.remove('hidden'); }
 }
