@@ -206,6 +206,10 @@ two sources: **business** (do you deliver and take the work offered) and
 - **Losses:** −0.5 for a session with no flight. Missed charters cost nothing.
 - **Drift:** it moves 2% back toward 50 every company day.
 
+**Update 2026-12-24:** a 0–100 version of this score is on trial, see
+`docs/pilot_scoring.md`; its rules are in `data/pilot_rules.json` and on the
+board at `/rules`. After the trial it replaces the table below.
+
 **Flying (planned, from the flight listener in Task 14):** each flight
 gets a quality score from 0 to 10. The checks and thresholds follow
 Newsky's published rating system

@@ -21,7 +21,7 @@ for k in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD"):
 
 import acars_api  # noqa: E402
 import dispatch_board as db  # noqa: E402
-from src.acars import plan as plans, tracker as T  # noqa: E402
+from src.acars import plan as plans, score as scoring, tracker as T  # noqa: E402
 from src.economy.dispatch import session_options  # noqa: E402
 from src.economy.engine import World  # noqa: E402
 from src.economy.state import Company  # noqa: E402
@@ -245,6 +245,117 @@ class Rules(unittest.TestCase):
         self.assertGreater(trips, 20)
 
 
+class Score(unittest.TestCase):
+    """The pilot score, on a made-up flight that breaks one rule at a time."""
+    PLAN = {"block_hours": 2.0, "fuel_kg": 5000, "ramp_fuel_kg": 12000, "zfw_kg": 60000, "cargo_kg": 20000, "carried_kg": 20000}
+    SPEC = {"mtow_kg": 79000, "mlw_kg": 66300}
+
+    def fly(self, change=None, frames=None, **rec):
+        """Gate 0-600 s, roll to 640, climb to 30,000 ft, down again, touchdown at 7000, parked at 7600."""
+        xs = []
+        for t in range(-60, 7700):
+            air = 640 <= t < 7000
+            h = 0 if not air else min(30000, (t - 640) * 30, (7000 - t) * 12)
+            vs = 0 if not air or h == 30000 else 1800 if t < 3000 else -720
+            gs = 0 if t < 60 or t >= 7600 else 20 if t < 600 else (t - 600) * 3.5 + 20 if t < 640 else 300 if 10000 < h \
+                else 160 if air else max(15, 140 - (t - 7000) * 3)
+            x = {"k": "s", "t": t, "seg": 1, "w": t, "lat": 50.0, "lon": 5.0 + max(0, t) / 9000, "alt": h + 100, "agl": h, "gs": gs,
+                 "ias": 140 if h < 3000 else 240 if h < 9900 else 290, "vs": vs, "fuel": 12000 - max(0, min(t, 7600)) * 0.65,
+                 "gw": 70000 - max(0, t) * 0.65, "rate": 1, "slew": 0, "og": not air, "pb": t < 60 or t >= 7600,
+                 "eng": 2 if 0 <= t < 7610 else 0, "hdg": 90 if t < 7060 else 180, "bank": 0, "pitch": -3,
+                 "qnh": 1013 if h > 8000 else 1020, "wind": 5, "wdir": 90, "gear": int(t < 645 or t > 6700),
+                 "flaps": 5 if t < 720 else 30 if 6750 < t < 7100 else 0, "nav": int(t > -30), "bcn": int(-20 < t < 7640),
+                 "stb": int(590 < t < 7050), "ldg": int(590 < t < 1040 or 6100 < t < 7050), "stall": 0, "over": 0}
+            x.update((change(t, h) if change else None) or {})
+            xs.append(x)
+        fr = frames or [{"k": "f", "t": 6994 + i / 30, "g": 1.2 if i == 181 else 1.0, "vs": -150, "agl": max(0, 60 - i / 3), "bank": 1,
+                         "pitch": -3, "ias": 138, "gs": 138, "og": i >= 181} for i in range(300)]
+        r = {"times": {"out": 60, "off": 640, "on": 7000, "in": 7600}, "fuel_kg": 5000, "block_hours": 2.0, "zfw_kg": 60000,
+             "bounces": 0, "diverted": False, "landed_at": "EGNX", "flags": []}
+        r.update(rec)
+        return scoring.score(xs, fr, {"plan": self.PLAN, "recorded": r, "landing": T.landing(fr, 7000), "source": "ACARS"},
+                             self.SPEC, "B738F", True)
+
+    def part(self, s, rule):
+        return next(x["earned"] for p in s["phases"] for x in p["rules"] if x["id"] == rule)
+
+    def test_clean_flight_gets_every_measured_point(self):
+        s = self.fly()
+        self.assertEqual([(x["name"], x["text"]) for p in s["phases"] for x in p["rules"] if x["earned"] not in (None, x["points"])], [])
+        self.assertEqual((s["total"], s["possible"], s["notes"]), (100, 80, []))
+        self.assertTrue(all(x["ok"] is not False for x in s["experiments"] if x["id"] != "rotation"), s["experiments"])
+
+    def test_every_rule_marked_ready_has_a_check(self):
+        s, r = self.fly(), scoring.rules()
+        got = {x["id"] for p in s["phases"] for x in p["rules"] if x["earned"] is not None}
+        self.assertEqual(got, {x["id"] for p in r["phases"] for x in p["rules"] if x["state"] == "ready"})
+        ids = [x["id"] for g in r["phases"] + r["experimental"] for x in g["rules"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertNotIn("{", json.dumps([[x.get(k, "") for k in ("full", "part", "how", "limit")]
+                                          for g in r["phases"] + r["experimental"] for x in g["rules"]]))
+
+    def test_each_breach_costs_its_own_rule(self):
+        low = lambda t, h: 0 < h < 900 and t > 3000
+        for rule, want, change, rec in (
+                ("beacon", 0, lambda t, h: {"bcn": int(500 < t < 7640)}, {}),
+                ("nav", 0, lambda t, h: {"nav": int(t > 200)}, {}),
+                ("taxi", 1.5, lambda t, h: {"gs": 33} if 200 < t < 260 else None, {}),
+                ("taxi", 0, lambda t, h: {"gs": 40} if 200 < t < 260 else None, {}),
+                ("to_flaps", 0, lambda t, h: {"flaps": 0} if t < 720 else None, {}),
+                ("to_lights", 1, lambda t, h: {"stb": int(700 < t < 7050)}, {}),
+                ("gear_up", 1, lambda t, h: {"gear": 1} if t < 665 else None, {}),
+                ("speed_10k", 1.5, lambda t, h: {"ias": 260} if 5000 < h < 9000 else None, {}),
+                ("speed_10k", 0, lambda t, h: {"ias": 290} if 5000 < h < 9000 else None, {}),
+                ("ldg_10k", 1, lambda t, h: {"ldg": 1} if 1000 < t < 1500 else None, {}),
+                ("std", 0, lambda t, h: {"qnh": 1020} if t < 3000 else None, {}),
+                ("warnings", 0, lambda t, h: {"stall": 1} if t == 3000 else None, {}),
+                ("gentle", 1, lambda t, h: {"bank": 36} if 3000 < t < 3010 else None, {}),
+                ("config", 3, lambda t, h: {"flaps": 25} if 6750 < t < 6930 else None, {}),
+                ("app_speed", 3, lambda t, h: {"ias": 165} if low(t, h) and h > 700 else None, {}),
+                ("app_sink", 3, lambda t, h: {"vs": -1300} if low(t, h) and h > 700 else None, {}),
+                ("app_bank", 1.5, lambda t, h: {"bank": 12} if low(t, h) and 200 < h < 300 else None, {}),
+                ("bounce", 1, None, {"bounces": 1}),
+                ("arrive", 0, None, {"diverted": True}),
+                ("load", 0, None, {"zfw_kg": 50000}),
+                ("fuel_plan", 1, None, {"fuel_kg": 5400}),
+                ("time_plan", 0, None, {"block_hours": 2.6}),
+                ("engines", 1.5, lambda t, h: {"eng": 0} if t < 580 else None, {}),
+                ("rate", 0, lambda t, h: {"rate": 4} if low(t, h) else None, {})):
+            with self.subTest(rule=rule, want=want):
+                s = self.fly(change, **rec)
+                self.assertEqual(self.part(s, rule), want)
+                self.assertLess(s["total"], 100)
+                hurt = {x["id"] for p in s["phases"] for x in p["rules"] if x["earned"] not in (None, x["points"])}
+                self.assertEqual(hurt, {rule})
+
+    def test_unstable_approach_and_crash(self):
+        s = self.fly(lambda t, h: {"vs": -1500} if t > 3000 and 300 < h < 900 else None)
+        self.assertIn("Unstable at 500 ft (descent rate)", s["notes"][0])
+        self.assertEqual(next(p["earned"] for p in s["phases"] if p["name"] == "Approach"), (21 - 6) / 2)
+        hard = [{"k": "f", "t": 6994 + i / 30, "g": 3.4 if i == 181 else 1.0, "vs": -900, "agl": 5, "bank": 0, "pitch": -2,
+                 "ias": 138, "gs": 138, "og": i >= 181} for i in range(300)]
+        self.assertEqual(self.fly(frames=hard)["total"], 0)
+
+    def test_a_low_go_around_costs_nothing(self):
+        # sinks to 400 ft far too fast with the gear up, climbs back to 2,000 ft, then the normal approach
+        def change(t, h):
+            if 6200 <= t < 6500:
+                a = max(400, 6000 - (t - 6200) * 40) if t < 6400 else 400 + (t - 6400) * 50
+                return {"alt": a + 100, "agl": a, "vs": -2400 if t < 6340 else 3000}
+        self.assertEqual(self.fly(change)["total"], 100)
+
+    def test_no_score(self):
+        self.assertIn("slew", self.fly(flags=["slew mode was used"])["none"])
+        self.assertIn("gap", self.fly(lambda t, h: {"seg": 2} if t > 6950 else None)["none"])
+        self.assertIn("by hand", scoring.score([], [], {"recorded": {"flags": []}, "source": "by hand"}, self.SPEC, "B738F", True)["none"])
+
+    def test_a_switch_that_never_moved_is_left_out(self):
+        s = self.fly(lambda t, h: {"nav": 0, "ldg": 0})
+        self.assertIsNone(self.part(s, "nav"))
+        self.assertIsNone(self.part(s, "ldg_10k"))
+        self.assertEqual((s["total"], self.part(s, "to_lights")), (100, 2))
+
+
 class Board(unittest.TestCase):
     """The API and the money, with SimBrief faked."""
 
@@ -345,6 +456,9 @@ class Board(unittest.TestCase):
         self.assertLessEqual(len(ch["points"]), 245)
         self.assertEqual(ch["rates"], [[1.0, 0, ch["points"][-1][0]]])
         self.assertGreater(len(ch["touch"]), 10)
+        self.assertGreater(rep["score"]["total"], 0)       # these samples hold no switches: those rules are left out
+        self.assertLess(rep["score"]["possible"], 80)
+        self.assertEqual((rep["score"]["flight_no"], self.co.flights[-1]["score"]["total"]), (1, rep["score"]["total"]))
         # a report filed before summaries existed is completed from the ledger, once
         f, row = self.dir / "flights" / fid / "report.json", self.co.flights[-1]
         f.write_text(json.dumps({k: v if k != "profit" else v + round(top) for k, v in rep.items()
@@ -417,6 +531,26 @@ class Board(unittest.TestCase):
         v = self.c.get("/api/flight").json["flight"]
         self.assertEqual(v["start"]["fuel_kg"], 5000)
         self.assertTrue(any("far from the plan" in x for x in v["recorded"]["flags"]))
+
+    def test_flying_rules_add_up_and_are_shown(self):
+        self.assertIn(b"/api/rules", self.c.get("/rules").data)
+        r = self.c.get("/api/rules").json
+        self.assertEqual(sum(p["points"] for p in r["phases"]), 100)
+        for p in r["phases"]:
+            self.assertEqual(sum(x["points"] for x in p["rules"]), p["points"], p["name"])
+            for x in p["rules"]:
+                self.assertIn(x["state"], ("ready", "needs"))
+                self.assertTrue(all(x[k] for k in ("name", "full", "part", "why", "how")), x["name"])
+        for x in (x for g in r["experimental"] for x in g["rules"]):       # collected, never scored
+            self.assertNotIn("points", x)
+            self.assertIn(x["state"], ("ready", "needs"))
+            self.assertTrue(all(x[k] for k in ("name", "limit", "why", "how")), x["name"])
+        types = json.loads((ROOT / "data" / "acars_profiles.json").read_text(encoding="utf-8"))["types"]
+        brake = next(x for g in r["experimental"] for x in g["rules"] if x["name"] == "Braking")
+        self.assertEqual(set(brake["n"]["limit_g"]), set(types))                 # a limit for every aircraft
+        self.assertEqual([f"{g:.2f} g" for g in brake["n"]["limit_g"].values()], [b[2] for b in r["braking"]["types"]])
+        scores = [n for lo, hi, *_ in r["bands"] for n in range(lo, hi + 1)]
+        self.assertEqual(sorted(scores), list(range(101)))
 
     def test_plan_endpoint(self):
         with mock.patch.dict(db._NAVIGRAPH, {"auth": None, "checked": True}):

@@ -31,6 +31,7 @@ from src.economy.dispatch import board, custom_mission, mission_view, remote_run
 from src.economy.engine import Leg, Mission  # noqa: E402
 from src.economy.engine import World  # noqa: E402
 from src.economy.state import SAVE_FILE, Company  # noqa: E402
+from src.acars import score  # noqa: E402
 import acars_api  # noqa: E402
 
 PAGE = Path(__file__).resolve().parent / "templates" / "dispatch_board.html"
@@ -74,6 +75,17 @@ def page():
     text = PAGE.read_text(encoding="utf-8").replace(
         "NWC — dispatch board", f"{html.escape(name)} — dispatch board")
     return text, 200, {"Content-Type": "text/html; charset=utf-8"}
+
+
+@app.get("/rules")
+def rules_page():
+    """Flying rules and pilot score, shown from data/pilot_rules.json."""
+    return send_file(PAGE.with_name("pilot_rules.html"))
+
+
+@app.get("/api/rules")
+def api_rules():
+    return jsonify(score.rules())
 
 
 @app.get("/api/board")

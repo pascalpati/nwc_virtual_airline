@@ -17,7 +17,7 @@ from pathlib import Path
 
 from flask import jsonify, request
 
-from src.acars import tracker
+from src.acars import score, tracker
 from src.acars.plan import read_plan
 
 PROFILES = json.loads((Path(__file__).resolve().parents[1] / "data" / "acars_profiles.json")
@@ -253,8 +253,11 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
             return error("no such flight", 404)
         rep = json.loads(f.read_text(encoding="utf-8"))
         old = "money" not in rep
-        if "chart" in rep and not old:
+        rated = rep.get("score", {}).get("version") == score.rules()["version"]
+        if "chart" in rep and not old and rated:
             return jsonify(rep)
+        if not rated:                             # scored when first looked at, and again when the rules change
+            rep["score"] = rate(fid, rep)
         if "chart" not in rep:                    # drawn once, when first looked at
             rep["chart"] = None
             try:
@@ -267,6 +270,8 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         with lock:
             short = next((x for x in co().flights if x["id"] == fid), None)
             top = old_money(rep) if old and short else 0
+            if short and not rated:
+                short["score"] = {k: rep["score"].get(k) for k in ("total", "seen")}
             try:
                 f.write_text(json.dumps(rep), encoding="utf-8")
             except OSError as ex:
@@ -277,8 +282,27 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
                 row = next((h for h in co().e.history if h["day"] == rep["day"]), None)
                 if row:
                     row["profit"] -= top
+            if top or not rated:
                 co().save()
         return jsonify(rep)
+
+    def rate(fid: str, rep: dict) -> dict:
+        """The pilot score. It changes neither money nor reputation yet."""
+        with lock:
+            same = [x for x in co().flights if x["code"] == rep["code"] and x["source"] == "ACARS" and x["id"] != fid]
+            seen = {k for x in same for k in (x.get("score") or {}).get("seen") or []}
+            fleet = co().e.airframes
+            spec = next((a.spec for a in fleet if a.name == rep["airframe"]), None) \
+                or next((a.spec for a in fleet if a.code == rep["code"]), None)
+        try:
+            samples, frames = [], []
+            if rep["source"] == "ACARS":
+                samples, frames = tracker.read_recording((folder(fid) / "recording.jsonl.gz").read_bytes())
+            s = score.score(samples, frames, rep, spec, rep["code"], bool(PROFILES[rep["code"]].get("payload_checked")), seen)
+        except Exception as ex:                   # a report must open even when its score fails
+            print(f"ACARS: no score for {fid} ({type(ex).__name__}: {ex})")
+            s = {"version": score.rules()["version"], "none": "No score: the recording can't be read."}
+        return dict(s, flight_no=1 + sum(x["id"] < fid for x in same))
 
     def old_money(rep: dict) -> int:
         """Money for a flight filed before reports kept it, read from the ledger.

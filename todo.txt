@@ -6,7 +6,9 @@
   NEXT, IN ORDER
     1. ACARS phase 1: record a flight and settle the leg from it
        (14.1-14.3, 14.5, 14.6, 13.4)
-    2. ACARS phase 2: score the flying, feed reputation (14.4, 13.5)
+    2. ACARS phase 2: score the flying, feed reputation (14.4, 13.5).
+       Scorer and Pilot score tab built 2026-12-24 (trial, page /rules).
+       Open: new readings, runways, then reputation; docs/pilot_scoring.md
     3. ACARS phase 3: live map and messages (14.7)
     Later: 13.6 dispatcher agent, 15.5 Neo4j decision.
 

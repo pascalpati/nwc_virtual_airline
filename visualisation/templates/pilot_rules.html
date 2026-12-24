@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>NWC — flying rules and pilot score</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ :root{--bg:#0f1418;--panel:#161d23;--line:#26313a;--text:#d8e0e6;--muted:#9aa8b4;--good:#2fb36b;--thin:#e0b43a;--back:#4ea3e0}
+ *{box-sizing:border-box} html{scroll-behavior:smooth;scroll-padding-top:60px} @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+ body{margin:0;font:15px/1.55 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--text)} main{max-width:1060px;margin:0 auto;padding:22px 18px 60px}
+ a{color:var(--back)} h1{font-size:24px;margin:0} h2{font-size:18px;margin:34px 0 8px} .muted{color:var(--muted)} .small{font-size:13px}
+ nav{position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:9px 18px;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px} nav a{text-decoration:none}
+ .note{border:1px solid var(--thin);background:#2a2316;border-radius:8px;padding:9px 13px;margin:14px 0}
+ .box{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:4px 15px} .box>div{padding:9px 0;border-top:1px solid var(--line)} .box>div:first-child{border-top:0}
+ h3{font-size:15px;margin:18px 0 6px}
+ .bar{display:grid;grid-template-columns:minmax(150px,210px) 1fr 40px;gap:12px;align-items:center;padding:4px 0;font-size:14px} .bar i{display:block;height:10px;border-radius:5px;background:var(--line);overflow:hidden} .bar i b{display:block;height:10px;background:var(--back)} .bar span:last-child{text-align:right}
+ .wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)} table{width:100%;border-collapse:collapse;min-width:720px;font-size:14px}
+ th,td{text-align:left;vertical-align:top;padding:9px 12px;border-top:1px solid var(--line)} thead th{border-top:0;color:var(--muted);font-weight:600} td.n,th.n{text-align:right;white-space:nowrap} td small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+ .tag{display:inline-block;font-size:12px;border-radius:5px;padding:0 7px;border:1px solid var(--line);white-space:nowrap} .needs{color:var(--thin);border-color:var(--thin)} .ready{color:var(--good);border-color:var(--good)}
+ .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px} .cols .box{padding-bottom:8px} .cols h3{font-size:15px;margin:10px 0 2px} .step{display:flex;justify-content:space-between;gap:12px}
+</style></head><body>
+<nav id="nav"></nav>
+<main id="main"><p class="muted">Loading the rules…</p></main>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`), id=s=>s.toLowerCase().replace(/[^a-z]+/g,'-');
+const tag=r=>`<span class="tag ${r.state}">${r.state==='ready'?'Can be measured':'Not measured yet'}</span>`;
+const list=x=>`<div class="box">${x.map(([a,b])=>`<div><b>${esc(a)}.</b> ${esc(b)}</div>`).join('')}</div>`;
+fetch('/api/rules').then(r=>{ if(!r.ok) throw 0; return r.json(); }).then(R=>{
+  const all=R.phases.flatMap(p=>p.rules), ready=all.filter(r=>r.state==='ready').reduce((a,r)=>a+r.points,0);
+  document.querySelector('#nav').innerHTML=`<a href="/">← Board</a><a href="#score">How the score works</a>${R.phases.map(p=>`<a href="#${id(p.name)}">${esc(p.name)}</a>`).join('')}<a href="#special">Special cases</a><a href="#experimental">Experimental</a><a href="#procedures">Procedures</a>`;
+  document.querySelector('#main').innerHTML=`<h1>Flying rules and pilot score</h1><div class="muted small">Version ${esc(R.version)} · ${esc(R.date)}</div>
+   <div class="note"><b>${esc(R.status)}</b> ${ready} of 100 points can be measured with today's recordings.</div>
+   <h2 id="score">How the score works</h2><p>Each flight is scored out of 100, in five parts:</p>
+   ${R.phases.map(p=>`<div class="bar"><span>${esc(p.name)}</span><i><b style="width:${p.points*4}%"></b></i><span>${p.points}</span></div>`).join('')}
+   <p></p><div class="wrap"><table style="min-width:420px"><thead><tr><th>Score</th><th>Rating</th><th>Meaning</th></tr></thead><tbody>${R.bands.map(b=>`<tr><td>${b[0]}–${b[1]}</td><td><b>${esc(b[2])}</b></td><td>${esc(b[3])}</td></tr>`).join('')}</tbody></table></div>
+   <p><b>Reputation.</b> ${esc(R.reputation)}</p>
+   <h2>Fair play</h2>${list(R.principles)}
+   ${R.phases.map(p=>`<h2 id="${id(p.name)}">${esc(p.name)} · ${p.points} points</h2><div class="wrap"><table><thead><tr><th style="width:27%">Rule</th><th style="width:27%">Full points</th><th style="width:21%">Part points</th><th>How it is measured</th><th class="n">Points</th></tr></thead><tbody>
+     ${p.rules.map(r=>`<tr><td><b>${esc(r.name)}</b><small>${esc(r.why)}</small></td><td>${esc(r.full)}</td><td>${esc(r.part)}</td><td>${esc(r.how)}<br>${tag(r)}</td><td class="n">${r.points}</td></tr>`).join('')}</tbody></table></div>`).join('')}
+   <h2 id="special">Special cases</h2>${list(R.special)}
+   <h2 id="experimental">Experimental checks · no points</h2><p>${esc(R.experimental_note)}</p><p>${esc(R.experimental_steps)}</p>
+   ${R.experimental.map(g=>`<h3>${esc(g.name)}</h3><div class="wrap"><table><thead><tr><th style="width:36%">Check</th><th style="width:30%">Starting limit</th><th>How it is measured</th></tr></thead><tbody>${g.rules.map(r=>`<tr><td><b>${esc(r.name)}</b><small>${esc(r.why)}</small></td><td>${esc(r.limit)}${r.score_plan?`<small>If it moves into the score: ${esc(r.score_plan)}</small>`:''}</td><td>${esc(r.how)}<br>${tag(r)}</td></tr>`).join('')}</tbody></table></div>`).join('')}
+   <h3 id="braking">Braking limits by aircraft</h3><p class="muted small">${esc(R.braking.note)}</p><div class="wrap"><table><thead><tr><th>Aircraft</th><th>Autobrake settings, g</th><th>Limit</th><th>How sure</th></tr></thead><tbody>${R.braking.types.map(b=>`<tr><td><b>${esc(b[0])}</b></td><td>${esc(b[1])}</td><td style="white-space:nowrap">${esc(b[2])}</td><td>${esc(b[3])}</td></tr>`).join('')}</tbody></table></div>
+   <h2 id="procedures">Company procedures</h2><p class="muted">${esc(R.procedures_note)}</p><div class="cols">${R.procedures.map(([n,x])=>`<div class="box"><h3>${esc(n)}</h3>${x.map(([t,k])=>`<div class="step"><span>${esc(t)}</span><span class="tag" style="align-self:start">${esc(k)}</span></div>`).join('')}</div>`).join('')}</div>`;
+  if(location.hash) document.querySelector(location.hash)?.scrollIntoView();
+}).catch(()=>{ document.querySelector('#main').innerHTML='<p>The rules can\'t be loaded. <a href="/rules">Try again</a> or go <a href="/">back to the board</a>.</p>'; });
+</script></body></html>

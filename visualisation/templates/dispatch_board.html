@@ -60,6 +60,10 @@
 .ssec{border-top:1px solid var(--line);margin-top:14px;padding-top:12px} .ssec>svg{width:100%;display:block;margin-top:6px} .ssec>svg text{font-size:11px} #smap{height:280px;border-radius:7px;margin-top:8px;background:var(--bg);isolation:isolate}
 .skey span{margin-left:10px} .skey i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--back);margin-right:4px}
 .mrow{display:grid;grid-template-columns:160px minmax(0,1fr) 80px;gap:10px;align-items:center;padding:3px 0} .mrow .num{text-align:right} .mbar{position:relative;height:13px} .mbar i{position:absolute;top:0;height:13px;border-radius:3px} .sroutetext{margin:12px 0;font-size:12px;overflow-wrap:anywhere}
+.stabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:12px 0 4px} .stabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 14px;color:var(--muted);cursor:pointer} .stabs button[aria-selected=true]{color:var(--text);border-color:var(--back)}
+.pbar{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden} .pbar i{display:block;height:8px;background:var(--back)}
+.sph{border-top:1px solid var(--line)} .sph summary{display:grid;grid-template-columns:minmax(0,190px) minmax(40px,1fr) 86px;gap:12px;align-items:center;padding:9px 0;cursor:pointer;list-style:none} .sph summary::-webkit-details-marker{display:none} .sph summary>span:first-child::before{content:'▸ ';color:var(--muted)} .sph[open] summary>span:first-child::before{content:'▾ '} .sph .num,.srule .num{text-align:right}
+.srule{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 62px;gap:12px;padding:6px 0 6px 14px;font-size:13px} .srule.off{color:var(--muted)} .srule .lim{color:var(--muted);font-size:12px} .lost{color:var(--thin)}
 .sb{margin-top:6px;font-size:12px;line-height:1.6}.sb a{color:#4ea3e0}
 </style></head><body>
 <div id="map"></div>
@@ -80,7 +84,7 @@
  <div id="banner"></div>
  <div id="charters"></div>
  <div id="nav"></div>
- <div class="tabs" id="tabs"><div data-t="best" class="on">Cargo runs</div><div data-t="fleet">Aircraft</div><div data-t="flights">Flights</div><div data-t="log">History</div></div>
+ <div class="tabs" id="tabs"><div data-t="best" class="on">Cargo runs</div><div data-t="fleet">Aircraft</div><div data-t="flights">Flights</div><div data-t="log">History</div><a href="/rules" target="_blank" style="color:var(--back);margin-left:auto;padding:8px 14px">Flying rules</a></div>
  <div class="pane" id="p-best"></div>
  <div class="pane hidden" id="p-fleet"></div>
  <div class="pane hidden" id="p-flights"></div>
@@ -530,7 +534,7 @@ function drawFlights(){
   const fs=[...(B.flights||[])].reverse();
   $('#p-flights').innerHTML=`<div class="muted" style="margin-bottom:6px">Click a flight to see its summary.</div><table class="list"><tr><th>Day</th><th>Flight</th><th class="num">Block / plan</th><th class="num">Fuel / plan, t</th><th class="num">Landing</th><th class="num">Profit</th></tr>
    ${fs.map(f=>`<tr class="click" tabindex="0" onclick="flightSummary('${f.id}')" onkeydown="if(event.key==='Enter')flightSummary('${f.id}')"><td>${f.day}</td><td>${f.o}→${f.d}<br><span class="muted">${TYPE_NAME[f.code]} · ${f.source}${f.diverted?' · diverted':''}</span></td><td class="num">${hm(f.block_hours)} / ${hm(f.plan_block_hours)}</td>
-     <td class="num">${(f.fuel_kg/1000).toFixed(1)} / ${(f.plan_fuel_kg/1000).toFixed(1)}</td><td class="num">${f.landing?f.landing.g.toFixed(2)+' g':'–'}</td><td class="num ${f.profit>=0?'pos':'neg'}">${kusd(f.profit)}</td></tr>`).join('')
+     <td class="num">${(f.fuel_kg/1000).toFixed(1)} / ${(f.plan_fuel_kg/1000).toFixed(1)}</td><td class="num">${f.landing?f.landing.g.toFixed(2)+' g':'–'}${f.score&&f.score.total!=null?`<br><span class="muted">score ${f.score.total}</span>`:''}</td><td class="num ${f.profit>=0?'pos':'neg'}">${kusd(f.profit)}</td></tr>`).join('')
      ||'<tr><td colspan="6" class="muted">No flights filed yet.</td></tr>'}</table>`;
 }
 // ── flight summary: opens after filing, and from the Flights list ─────────────
@@ -550,6 +554,8 @@ async function flightSummary(id){
   $('#summary').innerHTML=`<div class="sbox" role="dialog" aria-modal="true" aria-label="Flight summary ${r.o} to ${r.d}">
    <div class="row"><span class="sroute">${r.o} → ${r.d}</span><span class="stag ${r.diverted?'warn':''}">${tag}</span></div>
    <div class="muted">${esc(r.airframe)} · ${esc(r.plan.callsign)} · day ${r.day}${hand?' · filed by hand':''}</div>
+   <div class="stabs" role="tablist" aria-label="Flight summary"><button role="tab" id="st-sum" aria-controls="sp-sum" aria-selected="true" onclick="sumTab('sum')">Summary</button><button role="tab" id="st-score" aria-controls="sp-score" aria-selected="false" onclick="sumTab('score')">Pilot score${r.score&&r.score.total!=null?` · ${r.score.total}`:''}</button></div>
+   <div id="sp-score" role="tabpanel" aria-labelledby="st-score" class="hidden">${scoreTab(r.score)}</div><div id="sp-sum" role="tabpanel" aria-labelledby="st-sum">
    <div class="shero"><b class="${r.profit>=0?'pos':'neg'}">${r.profit>=0?'+':''}${usd(r.profit)}</b> <span class="muted">${r.profit>=0?'profit':'loss'} ${r.payload_kg?`with ${(r.payload_kg/1000).toFixed(1)} t of cargo`:'on a flight without cargo'}</span></div>
    <div class="stiles">${tile('Block time',dur(r.block_hours*3600),min?`${Math.abs(min)} min ${min<0?'under':'over'} plan`:'as planned')}
     ${tile('Fuel used',(r.fuel_kg/1000).toFixed(1)+' t',pct?`${Math.abs(pct)}% ${pct<0?'under':'over'} plan`:'as planned')}
@@ -561,9 +567,10 @@ async function flightSummary(id){
    ${c&&c.touch.length>5?sec('Touchdown',touchChart(c.touch,r.landing)):''}
    ${m?sec('Where the money went',moneyBars(m)):''}
    ${k?`<div class="ssec stiles">${k.pays_day?tile('Customer pays',usd(m.revenue),'on day '+k.pays_day):''}${tile('Reputation',k.reputation.toFixed(1),k.reputation_change==null?'':`${k.reputation_change<0?'−':'+'}${Math.abs(k.reputation_change).toFixed(1)}`)}${tile('Company value',usd(k.equity),'after this flight')}</div>`:''}
-   <div class="muted sroutetext">${esc(r.plan.route)}</div>
-   <div class="row"><span></span><button class="primary" id="sclose" onclick="closeSummary()">Close</button></div></div>`;
+   <div class="muted sroutetext">${esc(r.plan.route)}</div></div>
+   <div class="row" style="margin-top:12px"><a href="/rules" target="_blank" style="color:var(--back)">Flying rules</a><button class="primary" id="sclose" onclick="closeSummary()">Close</button></div></div>`;
   $('#summary').classList.remove('hidden'); $('#summary').scrollTop=0; $('#sclose').focus({preventScroll:true});
+  const row=(B.flights||[]).find(f=>f.id===id); if(row&&r.score&&!row.score){ row.score={total:r.score.total}; drawFlights(); if(!SUM_FROM.isConnected) SUM_FROM=document.querySelector(`tr[onclick*="${id}"]`); }
   if(c) heightHover(c);
   if(dep){
     let last=null; const line=(c?c.points.map(p=>[p[1],p[2]]):r.track).map(([a,b])=>{ if(last!=null){ while(b-last>180)b-=360; while(b-last<-180)b+=360; } last=b; return [a,b]; });
@@ -572,6 +579,20 @@ async function flightSummary(id){
     [[r.o,line[0]],[r.d,line[line.length-1]]].forEach(([n,p])=>L.circleMarker(p,{radius:5,color:css('--bg'),weight:2,fillColor:css('--back'),fillOpacity:1}).bindTooltip(n===r.d&&r.diverted?esc(rec.landed_at||'diverted'):n,{permanent:true,direction:'right',offset:[6,0]}).addTo(SUM_MAP));
     SUM_MAP.fitBounds(pl.getBounds().pad(.15),{maxZoom:9});
   }
+}
+function sumTab(t){ ['sum','score'].forEach(k=>{ $('#sp-'+k).classList.toggle('hidden',k!==t); $('#st-'+k).setAttribute('aria-selected',k===t); }); }
+function scoreTab(s){
+  if(!s||s.total==null) return `<p class="muted">${esc(s&&s.none||'This flight has no score.')}</p>`;
+  const pt=x=>Number.isInteger(x)?x:x.toFixed(1), lost=s.phases.flatMap(p=>p.rules).filter(x=>x.earned!=null&&x.earned<x.points), trial=s.flight_no<=s.trial_flights;
+  const rep=`${s.reputation<0?'−':'+'}${Math.abs(s.reputation).toFixed(1)}`;
+  return `<div class="shero"><b>${s.total}</b> <span>${esc(s.band)}</span> <span class="muted">· ${esc(s.meaning)}</span></div>
+   <div class="muted">${pt(s.earned)} of the ${s.possible} points that could be measured. The other ${100-s.possible} are left out.</div>
+   <div class="muted">${trial?`Trial flight ${s.flight_no} of ${s.trial_flights} on this type. `:'Trial period. '}Reputation doesn't change; this score would have meant ${rep}.</div>
+   ${s.notes.map(x=>`<div class="cap">⚠ ${esc(x)}</div>`).join('')}
+   <div class="ssec"><b>What cost points</b>${lost.length?lost.map(x=>`<div class="srule" style="padding-left:0"><span>${esc(x.name)}<div class="lim">${esc(x.full)}</div></span><span>${esc(x.text)}</span><span class="num lost">−${pt(+(x.points-x.earned).toFixed(1))}</span></div>`).join('')+s.phases.filter(p=>p.halved).map(p=>`<div class="srule" style="padding-left:0"><span>Landing from an unstable approach</span><span>The rest of the approach points are halved</span><span class="num lost">−${pt(p.halved)}</span></div>`).join(''):'<div class="muted">Nothing. Every measured rule got full points.</div>'}</div>
+   <div class="ssec"><b>All rules</b>${s.phases.map(p=>`<details class="sph"><summary><span>${esc(p.name)}</span><span class="pbar"><i style="width:${p.possible?100*p.earned/p.possible:0}%"></i></span><span class="num">${pt(p.earned)} of ${p.possible}</span></summary>
+     ${p.halved?'<div class="cap" style="margin-left:14px">Halved because the approach was unstable at 500 ft</div>':''}${p.rules.map(x=>`<div class="srule ${x.earned==null?'off':''}"><span>${esc(x.name)}<div class="lim">${esc(x.full)}</div></span><span>${esc(x.text)}</span><span class="num ${x.earned!=null&&x.earned<x.points?'lost':''}">${x.earned==null?'–':`${pt(x.earned)} of ${x.points}`}</span></div>`).join('')}</details>`).join('')}</div>
+   ${s.experiments.length?`<div class="ssec"><details><summary style="cursor:pointer"><b>Experimental checks</b> <span class="muted">${s.experiments.length} measured, no points</span></summary>${s.experiments.map(x=>`<div class="srule" style="padding-left:0"><span>${esc(x.name)}<div class="lim">${esc(x.limit)}</div></span><span>${esc(x.text)}</span><span class="num ${x.ok===false?'lost':'muted'}">${x.ok==null?'Noted':x.ok?'Inside':'Outside'}</span></div>`).join('')}</details></div>`:''}`;
 }
 const SW=640, HX=[48,630], rateOp=r=>r<=1?.18:r<=2?.38:r<=4?.65:1;
 const hx=(c,s)=>HX[0]+(HX[1]-HX[0])*s/c.points[c.points.length-1][0];
