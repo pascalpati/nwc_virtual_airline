@@ -222,29 +222,91 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
             if (changed or by_hand) and not note:
                 return error("give a short reason for " + ("filing by hand" if by_hand else "changing the recorded figures"))
             val["diverted"] = bool(body.get("diverted", start["diverted"]))
-            day = co().e.day
+            day, before, legs = co().e.day, co().e.reputation, len(co().mission["legs"])
             res, done = co().file_flight(val)
+            top, e = co().minimum_hire, co().e
+            profit = round(res.profit - top)
+            money = {k: round(getattr(res, k)) for k in ("revenue", "commission", "hire", "fuel", "fees", "insurance")}
+            money.update(minimum_hire=round(top), profit=profit)
+            company = {"reputation": round(e.reputation, 1), "reputation_change": round(e.reputation - before, 1),
+                       "equity": round(e.equity), "pays_day": day + e.p["company"]["receivable_days"] if res.revenue else None}
             short = {"id": fl["id"], "day": day, "o": fl["o"], "d": fl["d"], "airframe": fl["airframe"], "code": fl["code"],
                      "block_hours": round(val["block_hours"], 2), "plan_block_hours": round(p["block_hours"], 2),
                      "fuel_kg": round(val["fuel_kg"]), "plan_fuel_kg": p["fuel_kg"], "payload_kg": round(val["payload_kg"]),
-                     "profit": round(res.profit), "source": "by hand" if by_hand else "ACARS",
+                     "profit": profit, "source": "by hand" if by_hand else "ACARS",
                      "changed": changed, "diverted": val["diverted"], "landing": fl.get("landing")}
             co().flights.append(short)
             co().save()
             try:                                  # the money is settled: a full disk must not undo it
                 folder(fl["id"]).mkdir(parents=True, exist_ok=True)
                 (folder(fl["id"]) / "report.json").write_text(json.dumps(dict(
-                    short, plan=p, recorded=rec, filed=val, note=note, track=fl.get("path", []))), encoding="utf-8")
+                    short, plan=p, recorded=rec, filed=val, note=note, track=fl.get("path", []),
+                    money=money, company=company, done=done, leg=fl["leg"], legs=legs)), encoding="utf-8")
             except OSError as ex:
                 print(f"ACARS: report {fl['id']} not written ({ex})")
-            return jsonify({"profit": round(res.profit), "done": done, "board": board()})
+            return jsonify({"id": fl["id"], "profit": profit, "done": done, "board": board()})
 
     @app.get("/api/flights/<fid>")
     def flight_report(fid: str):
         f = folder(fid) / "report.json"
         if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[A-Z0-9]{3,4}-[A-Z0-9]{3,4}", fid) or not f.exists():
             return error("no such flight", 404)
-        return jsonify(json.loads(f.read_text(encoding="utf-8")))
+        rep = json.loads(f.read_text(encoding="utf-8"))
+        old = "money" not in rep
+        if "chart" in rep and not old:
+            return jsonify(rep)
+        if "chart" not in rep:                    # drawn once, when first looked at
+            rep["chart"] = None
+            try:
+                samples, frames = tracker.read_recording((folder(fid) / "recording.jsonl.gz").read_bytes())
+                rep["chart"] = tracker.chart(samples, frames, rep["recorded"]["times"])
+            except FileNotFoundError:
+                pass                              # filed by hand
+            except (OSError, ValueError, KeyError, TypeError) as ex:
+                print(f"ACARS: no charts for {fid} ({ex})")
+        with lock:
+            short = next((x for x in co().flights if x["id"] == fid), None)
+            top = old_money(rep) if old and short else 0
+            try:
+                f.write_text(json.dumps(rep), encoding="utf-8")
+            except OSError as ex:
+                print(f"ACARS: report {fid} not written ({ex})")
+                return jsonify(rep)
+            if top:                               # the lists left this charge out
+                short["profit"] -= top
+                row = next((h for h in co().e.history if h["day"] == rep["day"]), None)
+                if row:
+                    row["profit"] -= top
+                co().save()
+        return jsonify(rep)
+
+    def old_money(rep: dict) -> int:
+        """Money for a flight filed before reports kept it, read from the ledger.
+        Returns the minimum-hire charge."""
+        e, name = co().e, f"{rep['airframe']} {rep['o']}-{rep['d']} "
+        rep["money"], led = None, [x for x in e.ledger if x["day"] == rep["day"]]
+        i = next((k for k, x in enumerate(led) if x["kind"] == "hire" and x["note"].startswith(name)), None)
+        if i is None:
+            return 0
+        m = {"hire": -led[i]["amount"], "fuel": 0, "fees": 0, "insurance": 0, "minimum_hire": 0}
+        for x in led[i + 1:]:
+            if x["kind"] == "hire" and "minimum hire" in x["note"]:
+                m["minimum_hire"] = -x["amount"]
+            if x["kind"] not in ("fuel", "fees", "insurance"):
+                break
+            m[x["kind"]] = -x["amount"]
+        net = rep["profit"] + m["hire"] + m["fuel"] + m["fees"] + m["insurance"]
+        m["revenue"] = net / (1 - e.p["company"]["sales_commission_pct"] / 100)
+        m["commission"] = m["revenue"] - net
+        rep["profit"] -= round(m["minimum_hire"])
+        rep["money"] = dict({k: round(v) for k, v in m.items()}, profit=rep["profit"])
+        rows = [h for h in e.history if h["day"] <= rep["day"]]
+        if rows and rows[-1]["day"] == rep["day"]:
+            was = rows[-2]["reputation"] if len(rows) > 1 else None
+            rep["company"] = {"reputation": rows[-1]["reputation"], "equity": rows[-1]["equity"],
+                              "reputation_change": None if was is None else round(rows[-1]["reputation"] - was, 1),
+                              "pays_day": rep["day"] + e.p["company"]["receivable_days"] if net else None}
+        return round(m["minimum_hire"])
 
     # ── the recorder ─────────────────────────────────────────────────────────
     def answer():

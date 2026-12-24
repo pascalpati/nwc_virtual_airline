@@ -113,6 +113,13 @@ TASK 14 — SIMCONNECT FLIGHT LISTENER ("NWC ACARS")                 [/] IN PROG
   wasn't recorded: it was flown from the cloud board (v4, no ACARS).
   Flights without a release are now saved too, with a clear warning.
 
+  First 777F flight (2026-12-23, VHHH-WSSS, up to 8x): times, fuel, weights
+  and landing all recorded, no flags; zero-fuel weight within 1 kg of the plan,
+  so payload_checked is set for the 777F. Cruise fuel burn at 8x and 1x agrees
+  within 0.5 % (1x sample short). 737 still open: load 15,000 kg and compare.
+  Flight summary, steady phase labels, clearer ACARS status and no false
+  warning in the MSFS menu: built 2026-12-24, to be deployed as v9.
+
   A local listener connected to MSFS 2024 over SimConnect. It records each
   flight of a session, writes a flight log that settles the session, and
   scores flying quality for reputation (Task 13.5). Scoring rules:

@@ -124,7 +124,7 @@ class Recorder {
 
   // Flying without a released flight: say so clearly, and save it anyway.
   unassigned(x, urgent) {
-    const still = x.pb && !x.eng && x.gs < 0.5;
+    const still = x.og && !x.eng && x.gs < 0.5;       // whatever the brake: MSFS shows a parked aircraft in its menu
     if (!this.spare || this.spare.done) {
       if (still || (Math.abs(x.lat) < 0.05 && Math.abs(x.lon) < 0.05)) return;
       this.spare = newSpare();
@@ -180,6 +180,9 @@ class Recorder {
     const id = a.flight && a.flight.id;
     if (this.flight && this.flight.id !== id) { this.flight.flush(); log(`Flight ${this.flight.name} closed`); this.flight = null; }
     if (id && !this.flight) { this.flight = adopt(a.flight, this.spare); this.spare = null; log(`Flight ${this.flight.name} released: recording`); }
+    const idle = !id && this.state.sim && this.state.title;
+    if (idle && !this.idle) log('Ready. Waiting for "Release flight" on the board');
+    this.idle = idle;
     if (a.phase && a.phase !== this.phase) log(`  ${a.phase}`);
     this.phase = a.phase;
   }

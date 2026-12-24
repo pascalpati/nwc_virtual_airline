@@ -130,6 +130,7 @@ class Company:
         self.session_open = session_open
         self.path = path
         self.mission = mission                  # the accepted mission being flown, or None
+        self.minimum_hire = 0.0                 # hire top-up charged with the last leg settled
         self.flights = flights or []            # filed flight reports, short form, oldest first
 
     # -- persistence -----------------------------------------------------------
@@ -368,13 +369,15 @@ class Company:
         res = self.e.fly_leg(af, self._leg(x), x["revenue_usd"], charter_done=bool(ms["charter"]) and last,
                              actual=actual)
         ms["plan"] = None
-        x["flown_day"], x["profit"] = self.e.day, round(res.profit)
+        self.minimum_hire = 0.0
         ms["block_hours"] += res.block_hours
         s = self._session()
         s["legs"].append(i)
         s["block_hours"] += res.block_hours
         if last:
-            self.e.finish_mission(af, ms["block_hours"])
+            self.minimum_hire = self.e.finish_mission(af, ms["block_hours"])
+        x["flown_day"], x["profit"] = self.e.day, round(res.profit - self.minimum_hire)
+        if last:
             self._close_session()
             self.mission = None
         self.save()

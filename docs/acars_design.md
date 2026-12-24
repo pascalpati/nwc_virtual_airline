@@ -198,8 +198,12 @@ the revenue, and the diversion amounts there are not yet set.
 4. **Flight report** after In: planned against actual for block time, fuel,
    payload and profit; the landing; events; the score with its deductions;
    *File report*.
-5. **Flights tab:** every filed flight, with its track, altitude profile and
-   score, plus averages per aircraft type.
+5. **Flights tab:** every filed flight. Clicking one opens its **flight summary**
+   (built 2026-12-24), which also opens by itself after filing: result, flown
+   route, height and time acceleration, touchdown, money, company. The drawings
+   are worked out from the stored recording when first opened and kept in the
+   flight's report.json. A flight's profit includes the minimum-hire charge,
+   booked with the mission's last leg. Still to come: score and averages.
 6. **Map (phase 3):** the aircraft, the track flown and the route ahead.
 7. **Company messages (phase 3):** short automatic messages, as on a real ACARS
    printer: load sheet, OOOI confirmations, revised arrival time.

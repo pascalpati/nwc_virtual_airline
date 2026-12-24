@@ -139,6 +139,23 @@ class Tracking(unittest.TestCase):
         _, r = run(x[:1000] + [dict(z, t=z["t"] - 1000) for z in x[2000:]])
         self.assertIn("the aircraft jumped to another position", r["flags"])
 
+    def test_label_ignores_short_height_changes(self):
+        def at(t, alt, vs=0.0, agl=None):
+            return {"t": t, "seg": 1, "lat": 60.0, "lon": 11.0, "alt": alt, "agl": alt if agl is None else agl, "gs": 0, "ias": 280, "vs": vs,
+                    "fuel": 9000.0, "gw": 60000.0, "rate": 8.0, "slew": 0, "og": 0, "pb": 0, "eng": 2}
+        s, seen = T.new_state([60, 11], [60, 11]), []
+        def go(xs):
+            for x in xs:
+                T.feed(s, x)
+                if not seen or seen[-1] != T.label(s):
+                    seen.append(T.label(s))
+        go(at(i, 1000 + i * 30, 1800) for i in range(0, 1001, 10))                 # to 31,000 ft
+        go(at(1000 + i, 31000 + (40 if i % 40 else -40), -350 if i % 40 else 350) for i in range(20, 2000, 20))
+        go(at(3000 + i, 31000 - i * 25, -1500) for i in range(0, 1001, 10))        # to 6,000 ft
+        go(at(4000 + i, 6000) for i in range(10, 300, 10))                         # level for a while: still coming down
+        go(at(4300 + i, 6000 - i * 12, -720) for i in range(0, 480, 10))
+        self.assertEqual(seen, ["Climb", "Cruise", "Descent", "Approach"])
+
     def test_bad_input(self):
         self.assertIsNone(T.clean({"t": 1}))
         self.assertIsNone(T.clean(dict(flight()[0], lat=float("nan"))))
@@ -312,12 +329,36 @@ class Board(unittest.TestCase):
         want = self.co.e.leg_result(self.co._airframe(), self.co._leg(self.co.mission["legs"][0]), self.x["revenue_usd"],
                                     {"block_hours": v["start"]["block_hours"], "fuel_kg": 7800})
         r = self.post("/api/flight/file")
-        self.assertAlmostEqual(r["profit"], want.profit, delta=2)
+        top = self.co.minimum_hire                         # a short mission: the minimum hire is charged too
+        self.assertGreater(top, 0)
+        self.assertAlmostEqual(r["profit"], want.profit - top, delta=2)
+        self.assertEqual(self.co.e.history[-1]["profit"], r["profit"])
         self.assertLess(self.co.e.cash, cash)
         self.assertEqual(self.co.e.airframes and next(a for a in self.co.e.airframes if a.name == r["board"]["flights"][-1]["airframe"]).location,
                          self.x["d"])
         rep = self.c.get(f"/api/flights/{fid}").json
         self.assertGreater(len(rep["track"]), 100)
+        m, ch = rep["money"], rep["chart"]
+        self.assertAlmostEqual(m["revenue"] - sum(m[k] for k in ("commission", "hire", "fuel", "fees", "insurance", "minimum_hire")),
+                               m["profit"], delta=4)
+        self.assertAlmostEqual(ch["points"][-1][0], 7800, delta=2)
+        self.assertLessEqual(len(ch["points"]), 245)
+        self.assertEqual(ch["rates"], [[1.0, 0, ch["points"][-1][0]]])
+        self.assertGreater(len(ch["touch"]), 10)
+        # a report filed before summaries existed is completed from the ledger, once
+        f, row = self.dir / "flights" / fid / "report.json", self.co.flights[-1]
+        f.write_text(json.dumps({k: v if k != "profit" else v + round(top) for k, v in rep.items()
+                                 if k not in ("money", "company", "chart", "done", "leg", "legs")}), encoding="utf-8")
+        row["profit"] += round(top)
+        self.co.e.history[-1]["profit"] += round(top)
+        for _ in range(2):
+            again = self.c.get(f"/api/flights/{fid}").json
+            self.assertEqual((row["profit"], self.co.e.history[-1]["profit"]), (r["profit"], r["profit"]))
+            self.assertEqual(again["chart"], ch)
+            for k in m:
+                self.assertAlmostEqual(again["money"][k], m[k], delta=2)
+            self.assertEqual((again["company"]["equity"], again["company"]["pays_day"]),
+                             (rep["company"]["equity"], rep["company"]["pays_day"]))
         self.assertEqual(self.c.get("/api/flights/..%2f..%2fw").status_code, 404)
         self.assertIsNone(self.c.get("/api/acars/flight").json["flight"])
         self.post("/api/flight/file", code=400)            # can't be filed twice

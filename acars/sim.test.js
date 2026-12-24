@@ -25,9 +25,9 @@ class FakeSim extends EventEmitter {
 }
 
 const opened = [];
-let unknown = [];
+let unknown = [], down = false;
 require.cache[require.resolve('node-simconnect')].exports = { ...real,
-  open: async () => { const handle = new FakeSim(unknown); opened.push(handle); return { recvOpen: { applicationName: 'Fake' }, handle }; } };
+  open: async () => { if (down) throw new Error(''); const handle = new FakeSim(unknown); opened.push(handle); return { recvOpen: { applicationName: 'Fake' }, handle }; } };
 const { Sim, SimClock } = require('./sim');
 const tick = () => new Promise(r => setImmediate(r));
 const AIR = { 'PLANE LATITUDE': 50, 'PLANE LONGITUDE': 8, 'PLANE ALT ABOVE GROUND MINUS CG': 500, 'GROUND VELOCITY': 140,
@@ -80,4 +80,19 @@ test('clock: acceleration counts, pauses, clock changes and midnight do not', ()
   assert.equal(k.t, 60);
   w += 1000; z += 7200; k.tick(w, z, 1); assert.ok(k.t <= 65);
   const t = k.t; k.paused = true; w += 60000; k.tick(w, z, 1); assert.equal(k.t, t);
+});
+
+test('says once that it waits for MSFS, and again after MSFS has closed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const said = [], waits = () => said.filter(x => x.includes('waiting for MSFS')).length, sim = new Sim(x => said.push(x));
+  down = true; unknown = [];
+  sim.start(); await tick();
+  for (let i = 0; i < 5; i++) { t.mock.timers.tick(5000); await tick(); }
+  assert.equal(waits(), 1);
+  down = false; t.mock.timers.tick(5000); await tick();
+  assert.ok(said.at(-1).startsWith('Connected to'));
+  down = true; opened.at(-1).emit('quit');
+  for (let i = 0; i < 3; i++) { t.mock.timers.tick(5000); await tick(); }
+  assert.equal(waits(), 2);
+  down = false; sim.stop();
 });

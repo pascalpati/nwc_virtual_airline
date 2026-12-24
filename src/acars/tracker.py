@@ -21,6 +21,7 @@ from typing import Iterable, Optional
 LIFTOFF_S = 5            # off the ground this long, and climbing away: a take-off
 LANDED_S = 4             # on the ground this long: a landing
 BOUNCE_S = 10            # back on the ground within this: the same landing
+TREND_S = 60             # climb or descent is judged over this long, not on one reading
 PARKED_S = 300           # parked with the brake set but engines still reported on
 AIRPORT_NM = 6
 MAX_RECORDING_BYTES = 80_000_000
@@ -72,8 +73,28 @@ def feed(s: dict, x: dict) -> bool:
     s["max_rate"] = max(s["max_rate"], x["rate"])
     if s["phase"] != "interrupted":
         _phase(s, x)
+    _trend(s, x)
     s["last"] = x
     return s["phase"] != before
+
+
+def _trend(s: dict, x: dict) -> None:
+    """Climb, cruise or descent, from the height gained or lost over a minute or more."""
+    a = s.get("trend")
+    if s["phase"] != "off":
+        s["trend"] = None
+        return
+    if a and 0 <= x["t"] - a["t"] < TREND_S:
+        return
+    if a and x["t"] > a["t"]:
+        fpm, mode = 60 * (x["alt"] - a["alt"]) / (x["t"] - a["t"]), a["mode"]
+    else:
+        fpm, mode = x["vs"], "Climb"
+    if abs(fpm) > 300:
+        mode = "Climb" if fpm > 0 else "Descent"
+    elif x["agl"] > 10000:
+        mode = "Cruise"                          # level lower down: still the climb or descent
+    s["trend"] = {"t": x["t"], "alt": x["alt"], "mode": mode}
 
 
 def _continuity(s: dict, a: dict, b: dict) -> None:
@@ -216,11 +237,8 @@ def label(s: dict) -> str:
     """The phase as shown on the board."""
     p, x = s["phase"], s["last"] or {}
     if p == "off":
-        if x.get("vs", 0) > 300:
-            return "Climb"
-        if x.get("vs", 0) < -300:
-            return "Approach" if x.get("agl", 99999) < 3000 else "Descent"
-        return "Cruise" if x.get("agl", 0) > 5000 else "Airborne"
+        mode = (s.get("trend") or {}).get("mode", "Airborne")
+        return "Approach" if mode == "Descent" and x.get("agl", 99999) < 3000 else mode
     return {"waiting": "At the gate", "out": "Taxi out", "on": "Taxi in", "in": "Parked",
             "interrupted": "Interrupted"}[p]
 
@@ -276,6 +294,40 @@ def landing(frames: list[dict], on_t: Optional[float]) -> Optional[dict]:
         return None
     sink = [f["vs"] for f in near if not f.get("og") and f["t"] <= on_t + 0.2]
     return {"g": round(max(f["g"] for f in near), 2), "fpm": round(sink[-1]) if sink else None}
+
+
+def chart(samples: list[dict], frames: list[dict], times: dict, limit: int = 240) -> Optional[dict]:
+    """The flight summary's drawings, in seconds after leaving the gate.
+    points [s, lat, lon, alt, gs, fuel], rates [rate, from, to], real_s (time at the
+    computer), touch [seconds from touchdown, height, g]."""
+    t0, t1, on = times.get("out"), times.get("in"), times.get("on")
+    if t0 is None or t1 is None:
+        return None
+    xs = [(c, x.get("w")) for x in samples for c in [clean(x)] if c and t0 <= c["t"] <= t1]
+    if len(xs) < 2:
+        return None
+    points, rates, real, due = [], [], 0.0, 0.0
+    for i, (x, w) in enumerate(xs):
+        s = x["t"] - t0
+        if s >= due or i == len(xs) - 1:
+            points.append([round(s), round(x["lat"], 4), round(x["lon"], 4), round(x["alt"]), round(x["gs"]), round(x["fuel"])])
+            due = s + (t1 - t0) / limit
+        a, wa = xs[i - 1] if i else (x, w)
+        if not i or a["seg"] != x["seg"]:
+            continue
+        if isinstance(w, (int, float)) and isinstance(wa, (int, float)):
+            real += max(0, w - wa)
+        if rates and rates[-1][0] == x["rate"] and rates[-1][2] == round(a["t"] - t0):
+            rates[-1][2] = round(s)
+        else:
+            rates.append([x["rate"], round(a["t"] - t0), round(s)])
+    touch, last = [], -99.0
+    for f in frames:
+        d = f.get("t", -9e9) - on if on is not None else -99
+        if -6 <= d <= 4 and d - last >= 0.1:
+            touch.append([round(d, 2), round(max(0.0, f["agl"]), 1), round(f["g"], 2)])
+            last = d
+    return {"points": points, "rates": rates, "real_s": round(real) or None, "touch": touch}
 
 
 def thin_track(samples: list[dict], limit: int = 400) -> list[list]:

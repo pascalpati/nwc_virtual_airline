@@ -43,16 +43,23 @@
  .legend .sw{display:inline-block;width:18px;height:4px;border-radius:2px;margin:0 4px 0 0;vertical-align:2px}
  .legend .chip{display:inline-flex;align-items:center;cursor:pointer;user-select:none;margin-left:9px;padding:1px 4px;border-radius:4px}
  .legend .chip:hover{background:#26313a} .legend .chip.off{opacity:.3}
- #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:999;padding:8px 14px;border-radius:7px;background:#22303a;border:1px solid #33434f;display:none}
+ #toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:1200;padding:8px 14px;border-radius:7px;background:#22303a;border:1px solid #33434f;display:none}
  svg text{fill:var(--muted);font-size:10px}
 .cap{color:var(--thin);font-size:12px}
 .plane{width:30px;height:30px;margin:-15px 0 0 -15px;filter:drop-shadow(0 0 3px #000)}
-.lamp{font-size:11px;color:var(--muted);white-space:nowrap} .lamp i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--none);margin-right:5px}
-.lamp.ready i{background:var(--back)} .lamp.recording i{background:var(--good)} .lamp.lost i{background:var(--bad)}
+.lamp{font-size:12px;margin-top:7px;padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg)} .lamp:empty{display:none} .lamp i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--none);margin-right:5px}
+.lamp.no_sim i{background:var(--thin);animation:wait 1.6s infinite} @keyframes wait{50%{opacity:.25}} .lamp.ready i{background:var(--back)} .lamp.recording i{background:var(--good)} .lamp.lost i{background:var(--bad)}
 .flt{margin-top:8px;border:1px solid var(--back);border-radius:7px;padding:8px 10px}
 .flt .live{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px} .flt .live b{display:block} .flt .live span{font-size:11px;color:var(--muted)}
 .flt table{width:100%;border-collapse:collapse;margin-top:6px} .flt td,.flt th{padding:3px 4px;text-align:left} .flt td.num,.flt th.num{text-align:right} .flt th{color:var(--muted);font-weight:600}
 .flt input[type=number]{width:92px;text-align:right} .flt input[type=text]{width:100%}
+#summary{position:fixed;inset:0;z-index:1100;background:rgba(5,8,10,.72);overflow-y:auto;padding:24px 12px}
+.sbox{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px} .sroute{font-size:20px;font-weight:600}
+.stag{font-size:12px;font-weight:600;padding:2px 10px;border-radius:6px;color:#0b0f12;background:var(--good)} .stag.warn{background:var(--thin)}
+.shero{margin:10px 0 12px} .shero b{font-size:38px;line-height:1.1;margin-right:6px} .stiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px} .stiles .kpi b{font-size:17px}
+.ssec{border-top:1px solid var(--line);margin-top:14px;padding-top:12px} .ssec>svg{width:100%;display:block;margin-top:6px} .ssec>svg text{font-size:11px} #smap{height:280px;border-radius:7px;margin-top:8px;background:var(--bg);isolation:isolate}
+.skey span{margin-left:10px} .skey i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--back);margin-right:4px}
+.mrow{display:grid;grid-template-columns:160px minmax(0,1fr) 80px;gap:10px;align-items:center;padding:3px 0} .mrow .num{text-align:right} .mbar{position:relative;height:13px} .mbar i{position:absolute;top:0;height:13px;border-radius:3px} .sroutetext{margin:12px 0;font-size:12px;overflow-wrap:anywhere}
 .sb{margin-top:6px;font-size:12px;line-height:1.6}.sb a{color:#4ea3e0}
 </style></head><body>
 <div id="map"></div>
@@ -61,10 +68,12 @@
  <br>Dots = aircraft parked (count) · circles = open cargo today · purple dashed = charter offer
  <br>Click a route or airport to list only its options; close the card or click the map to see all.</div>
 <div id="toast"></div>
+<div id="summary" class="hidden" onclick="if(event.target===this)closeSummary()"></div>
 <aside>
  <header>
   <div class="row"><h1>NWC — dispatch board</h1><div id="sessbtn"></div></div>
-  <div class="row"><div class="muted" id="sub"></div><span class="lamp" id="lamp"></span></div>
+  <div class="muted" id="sub"></div>
+  <div class="lamp" id="lamp"></div>
   <div class="kpis" id="kpis"></div>
   <div id="spark" style="margin-top:8px"></div>
  </header>
@@ -96,8 +105,8 @@ function toast(msg, ms=3500){ const t=$('#toast'); t.textContent=msg; t.style.di
 
 // ── map ──────────────────────────────────────────────────────────────────────
 const map = L.map('map',{worldCopyJump:true,zoomSnap:.5}).setView([35,10],2.5);
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-  {attribution:'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',maxZoom:16}).addTo(map);
+const TILES='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', TILE_OPT={attribution:'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',maxZoom:16};
+L.tileLayer(TILES,TILE_OPT).addTo(map);
 map.createPane('routes').style.zIndex=350;          // under airports and aircraft (overlay pane is 400)
 const netLayer = L.layerGroup().addTo(map), apLayer = L.layerGroup().addTo(map), chLayer = L.layerGroup().addTo(map),
       acLayer = L.layerGroup().addTo(map), liveLayer = L.layerGroup().addTo(map), selLayer = L.layerGroup().addTo(map);
@@ -445,14 +454,15 @@ async function releaseFlight(){
   const ms=B.mission, l=ms.legs[ms.next], p=ms.plan;
   if(!confirm(`Release ${l.o}→${l.d} with ${ms.airframe}?\nPlan: ${hm(p.block_hours)} block, ${(p.fuel_kg/1000).toFixed(1)} t fuel, about ${usd(ms.next_profit)} on this leg.`
     +(p.short_kg?`\n\n${(p.short_kg/1000).toFixed(1)} t of cargo stays behind, unpaid.`:''))) return;
-  try{ render(await api('/api/flight/release',{leave_behind:!!p.short_kg})); toast('Released. Start ACARS and fly.'); }catch(e){ toast(e.message); }
+  try{ render(await api('/api/flight/release',{leave_behind:!!p.short_kg})); toast('Released. ACARS records from here.'); }catch(e){ toast(e.message); }
 }
 let FL=null, FL_TIMER=null, FL_KEY='';
-const LAMP={off:'ACARS not running',no_sim:'ACARS: simulator off',ready:'ACARS connected',recording:'ACARS recording',lost:'ACARS: connection lost'};
+const LAMP={off:'<b>ACARS is not running.</b> Open NWC on your desktop before you fly.',no_sim:'<b>ACARS is running</b>, waiting for MSFS to start.',
+  ready:'<b>ACARS is connected</b> to MSFS',recording:'<b>ACARS is recording</b>',lost:'<b>No word from ACARS.</b> Is its window still open?'};
 async function flightLoad(){
   clearTimeout(FL_TIMER);
   try{ FL=await api('/api/flight'); drawFlight(); }catch(e){}
-  FL_TIMER=setTimeout(flightLoad, document.hidden?60000 : FL&&FL.flight&&FL.flight.phase!=='in'?5000 : FL&&FL.flight?10000 : 60000);
+  FL_TIMER=setTimeout(flightLoad, document.hidden?60000 : FL&&FL.flight&&FL.flight.phase!=='in'?5000 : FL&&FL.flight?10000 : 15000);
 }
 // ── the aircraft in flight, on the map ──────────────────────────────────────
 const flying = () => FL&&FL.flight&&FL.flight.live&&FL.flight.phase!=='waiting' ? FL.flight.airframe : null;
@@ -476,7 +486,7 @@ function drawLive(){
 function showPlane(){ const v=FL.flight&&FL.flight.live; if(v) map.setView([v.lat,v.lon],Math.max(map.getZoom(),7)); }
 function drawFlight(){
   drawLive();
-  const a=FL.acars, f=FL.flight; $('#lamp').className='lamp '+a.state; $('#lamp').innerHTML=`<i></i>${LAMP[a.state]}`; $('#lamp').title=a.aircraft||'';
+  const a=FL.acars, f=FL.flight; $('#lamp').className='lamp '+a.state; $('#lamp').innerHTML=`<i></i>${LAMP[a.state]}${a.aircraft?' · '+esc(a.aircraft):''}`;
   const box=$('#flight'); if(!box||!f) return;
   const ended=f.phase==='in', key=f.id+f.phase+f.final;
   if(ended||box.dataset.hand){ if(FL_KEY===key&&box.dataset.form) return; FL_KEY=key; box.dataset.form=1; box.innerHTML=reportForm(f,!ended); return; }
@@ -485,7 +495,7 @@ function drawFlight(){
   box.innerHTML=`<div class="top row"><b>${f.o}→${f.d} · ${f.label}</b><span class="muted">${v?`${hm(v.block_hours)} of ${hm(f.plan.block_hours)} block`:'released'}</span></div>`
    + (v?`<div class="live"><div><b>${fmt(v.alt)} ft</b><span>${v.vs>0?'+':''}${fmt(v.vs)} ft/min</span></div><div><b>${fmt(v.gs)} kt</b><span>ground speed${v.rate!==1?` · ${v.rate}x`:''}</span></div>
        <div><b>${(v.fuel_kg/1000).toFixed(1)} t</b><span>fuel on board</span></div><div><b>${fmt(v.togo_nm)} nm</b><span>to go${v.eta_min!=null?` · ${hm(v.eta_min/60)} real time`:''}</span></div></div>`
-      :`<div class="muted" style="margin-top:4px">${a.state==='off'?'Start ACARS on the PC with the simulator (acars\\start.cmd).':'Waiting for the aircraft: load it at '+f.o+'.'}</div>`)
+      :`<div class="muted" style="margin-top:4px">${a.state==='off'?'Open NWC on your desktop to start ACARS.':a.state==='no_sim'?'ACARS is running. Start MSFS and load the aircraft at '+f.o+'.':'Waiting for the aircraft: load it at '+f.o+'.'}</div>`)
    + (f.phase==='waiting'&&f.checks.length?`<div style="margin-top:6px">${f.checks.map(c=>`<div class="${c.ok===false?'cap':'muted'}">${c.ok===false?'⚠':c.ok?'✓':'·'} ${esc(c.text)}</div>`).join('')}</div>`:'')
    + flags + (a.state==='lost'?'<div class="neg">No word from ACARS. It keeps recording on the PC and catches up by itself. If the flight can\'t continue, fly it again or file by hand.</div>':'')
    + `<div class="row" style="margin-top:8px"><button onclick="cancelFlight()">${f.phase==='waiting'?'Cancel release':'Fly it again'}</button><span>${v?'<button onclick="showPlane()">Show on map</button> ':''}<button onclick="fileByHand()">File by hand</button></span></div>`;
@@ -510,7 +520,7 @@ async function fileReport(id,hand){
   const body={by_hand:hand,block_hours:$('#r-bh').value,fuel_kg:$('#r-fuel').value,payload_kg:$('#r-pay').value,diverted:$('#r-div').checked,note:$('#r-note').value}, s=FL.flight.start;
   if(+body.block_hours===+s.block_hours.toFixed(2)) body.block_hours=s.block_hours;       // unchanged: keep full precision
   try{ const r=await api('/api/flight/file',body); FL_KEY=''; render(r.board);
-       toast(r.done?`Mission complete: last leg ${usd(r.profit)}. Session closed.`:`Leg settled: ${usd(r.profit)}. Plan the next one, or end the session.`,5000); }catch(e){ toast(e.message,6000); }
+       flightSummary(r.id); }catch(e){ toast(e.message,6000); }
 }
 async function cancelFlight(){
   if(!confirm('Take the release back?\nNothing is charged. The leg can be released and flown again.')) return;
@@ -518,18 +528,88 @@ async function cancelFlight(){
 }
 function drawFlights(){
   const fs=[...(B.flights||[])].reverse();
-  $('#p-flights').innerHTML=`<div id="fdetail"></div><table class="list"><tr><th>Day</th><th>Flight</th><th class="num">Block / plan</th><th class="num">Fuel / plan, t</th><th class="num">Landing</th><th class="num">Profit</th></tr>
-   ${fs.map(f=>`<tr class="click" onclick="flightDetail('${f.id}')"><td>${f.day}</td><td>${f.o}→${f.d}<br><span class="muted">${TYPE_NAME[f.code]} · ${f.source}${f.diverted?' · diverted':''}</span></td><td class="num">${hm(f.block_hours)} / ${hm(f.plan_block_hours)}</td>
+  $('#p-flights').innerHTML=`<div class="muted" style="margin-bottom:6px">Click a flight to see its summary.</div><table class="list"><tr><th>Day</th><th>Flight</th><th class="num">Block / plan</th><th class="num">Fuel / plan, t</th><th class="num">Landing</th><th class="num">Profit</th></tr>
+   ${fs.map(f=>`<tr class="click" tabindex="0" onclick="flightSummary('${f.id}')" onkeydown="if(event.key==='Enter')flightSummary('${f.id}')"><td>${f.day}</td><td>${f.o}→${f.d}<br><span class="muted">${TYPE_NAME[f.code]} · ${f.source}${f.diverted?' · diverted':''}</span></td><td class="num">${hm(f.block_hours)} / ${hm(f.plan_block_hours)}</td>
      <td class="num">${(f.fuel_kg/1000).toFixed(1)} / ${(f.plan_fuel_kg/1000).toFixed(1)}</td><td class="num">${f.landing?f.landing.g.toFixed(2)+' g':'–'}</td><td class="num ${f.profit>=0?'pos':'neg'}">${kusd(f.profit)}</td></tr>`).join('')
      ||'<tr><td colspan="6" class="muted">No flights filed yet.</td></tr>'}</table>`;
 }
-async function flightDetail(id){
-  try{ const r=await api('/api/flights/'+id); selLayer.clearLayers();
-    $('#fdetail').innerHTML=`<div class="card sel" style="cursor:default"><b>${r.o}→${r.d}</b> · ${esc(r.airframe)}<div class="muted">${esc(r.plan.callsign)} · ${esc(r.plan.route)}</div>
-      ${r.recorded.flags.map(x=>`<div class="cap">${esc(x)}</div>`).join('')}${r.note?`<div>Note: ${esc(r.note)}</div>`:''}</div>`;
-    let last=null; const pts=r.track.map(([a,o])=>{ if(last!=null){ while(o-last>180)o-=360; while(o-last<-180)o+=360; } last=o; return [a,o]; });
-    if(pts.length>1){ L.polyline(pts,{color:css('--back'),weight:3}).addTo(selLayer); map.fitBounds(L.latLngBounds(pts).pad(.3),{maxZoom:9}); }
-  }catch(e){ toast(e.message); }
+// ── flight summary: opens after filing, and from the Flights list ─────────────
+let SUM_MAP=null, SUM_FROM=null;
+function closeSummary(){ if(SUM_MAP){ SUM_MAP.remove(); SUM_MAP=null; } $('#summary').classList.add('hidden'); $('#summary').innerHTML=''; if(SUM_FROM&&SUM_FROM.isConnected) SUM_FROM.focus(); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('#summary').classList.contains('hidden')) closeSummary(); });
+async function flightSummary(id){
+  let r; try{ r=await api('/api/flights/'+id); }catch(e){ toast(e.message); return; }
+  if(SUM_MAP) closeSummary();
+  SUM_FROM=document.activeElement;
+  const c=r.chart, m=r.money, k=r.company, rec=r.recorded, hand=r.source!=='ACARS', o=AP[r.o]||{}, d=AP[r.d]||{};
+  const min=Math.round((r.block_hours-r.plan.block_hours)*60), pct=Math.round(100*(r.fuel_kg/r.plan.fuel_kg-1)), dur=s=>{ const t=Math.round(s/60); return (t>=60?Math.floor(t/60)+' h ':'')+t%60+' min'; };
+  const tile=(a,b,x)=>`<div class="kpi"><span>${a}</span><b>${b}</b><span>${x}</span></div>`;
+  const sec=(t,body,side='')=>`<div class="ssec"><div class="row"><b>${t}</b><span class="muted" ${side}></span></div>${body}</div>`;
+  const tag=r.diverted?'Diverted':r.done===false?`Leg ${r.leg+1} of ${r.legs} complete`:'Mission complete';
+  const dep=r.track.length>1||c;
+  $('#summary').innerHTML=`<div class="sbox" role="dialog" aria-modal="true" aria-label="Flight summary ${r.o} to ${r.d}">
+   <div class="row"><span class="sroute">${r.o} → ${r.d}</span><span class="stag ${r.diverted?'warn':''}">${tag}</span></div>
+   <div class="muted">${esc(r.airframe)} · ${esc(r.plan.callsign)} · day ${r.day}${hand?' · filed by hand':''}</div>
+   <div class="shero"><b class="${r.profit>=0?'pos':'neg'}">${r.profit>=0?'+':''}${usd(r.profit)}</b> <span class="muted">${r.profit>=0?'profit':'loss'} ${r.payload_kg?`with ${(r.payload_kg/1000).toFixed(1)} t of cargo`:'on a flight without cargo'}</span></div>
+   <div class="stiles">${tile('Block time',dur(r.block_hours*3600),min?`${Math.abs(min)} min ${min<0?'under':'over'} plan`:'as planned')}
+    ${tile('Fuel used',(r.fuel_kg/1000).toFixed(1)+' t',pct?`${Math.abs(pct)}% ${pct<0?'under':'over'} plan`:'as planned')}
+    ${hand?'':tile('Landing',r.landing?r.landing.g.toFixed(2)+' g':'–',r.landing?`${r.landing.fpm==null?'':fmt(r.landing.fpm).replace('-','−')+' ft/min, '}${rec.bounces?rec.bounces+' bounce(s)':'no bounce'}`:'not measured')}
+    ${c&&c.real_s?tile('Your time',dur(c.real_s),rec.max_rate>1?`up to ${rec.max_rate}x speed`:'at normal speed'):''}</div>
+   ${rec.flags.concat(r.diverted&&!rec.diverted?['filed as diverted']:[]).map(x=>`<div class="cap">⚠ ${esc(x)}</div>`).join('')}${r.note?`<div class="muted">Note: ${esc(r.note)}</div>`:''}
+   ${dep?sec('Flown route','<div id="smap"></div>'):''}
+   ${c?sec('Height through the flight',heightChart(c),'id="sread"'):''}
+   ${c&&c.touch.length>5?sec('Touchdown',touchChart(c.touch,r.landing)):''}
+   ${m?sec('Where the money went',moneyBars(m)):''}
+   ${k?`<div class="ssec stiles">${k.pays_day?tile('Customer pays',usd(m.revenue),'on day '+k.pays_day):''}${tile('Reputation',k.reputation.toFixed(1),k.reputation_change==null?'':`${k.reputation_change<0?'−':'+'}${Math.abs(k.reputation_change).toFixed(1)}`)}${tile('Company value',usd(k.equity),'after this flight')}</div>`:''}
+   <div class="muted sroutetext">${esc(r.plan.route)}</div>
+   <div class="row"><span></span><button class="primary" id="sclose" onclick="closeSummary()">Close</button></div></div>`;
+  $('#summary').classList.remove('hidden'); $('#summary').scrollTop=0; $('#sclose').focus({preventScroll:true});
+  if(c) heightHover(c);
+  if(dep){
+    let last=null; const line=(c?c.points.map(p=>[p[1],p[2]]):r.track).map(([a,b])=>{ if(last!=null){ while(b-last>180)b-=360; while(b-last<-180)b+=360; } last=b; return [a,b]; });
+    SUM_MAP=L.map('smap',{zoomSnap:.25,scrollWheelZoom:false}); L.tileLayer(TILES,TILE_OPT).addTo(SUM_MAP);
+    const pl=L.polyline(line,{color:css('--back'),weight:3}).addTo(SUM_MAP);
+    [[r.o,line[0]],[r.d,line[line.length-1]]].forEach(([n,p])=>L.circleMarker(p,{radius:5,color:css('--bg'),weight:2,fillColor:css('--back'),fillOpacity:1}).bindTooltip(n===r.d&&r.diverted?esc(rec.landed_at||'diverted'):n,{permanent:true,direction:'right',offset:[6,0]}).addTo(SUM_MAP));
+    SUM_MAP.fitBounds(pl.getBounds().pad(.15),{maxZoom:9});
+  }
+}
+const SW=640, HX=[48,630], rateOp=r=>r<=1?.18:r<=2?.38:r<=4?.65:1;
+const hx=(c,s)=>HX[0]+(HX[1]-HX[0])*s/c.points[c.points.length-1][0];
+function heightChart(c){
+  const P=c.points, end=P[P.length-1][0], top=Math.max(...P.map(p=>p[3]),1000), st=top>25000?10000:top>12000?5000:2000, y=a=>150-138*Math.max(0,a)/(top*1.04), H=192;
+  const pts=P.map(p=>`${hx(c,p[0]).toFixed(1)},${y(p[3]).toFixed(1)}`).join(' '), step=end>6*3600?7200:end>1.6*3600?3600:end>2400?1200:600, by={};
+  let g=''; for(let a=0;a<=top;a+=st) g+=`<line x1="${HX[0]}" x2="${HX[1]}" y1="${y(a)}" y2="${y(a)}" stroke="var(--line)"/><text x="42" y="${y(a)+4}" text-anchor="end">${a?a/1000+'k ft':'0'}</text>`;
+  for(let s=0;s<=end-step*.15;s+=step) g+=`<text x="${hx(c,s)}" y="188" text-anchor="${s?'middle':'start'}">${hm(s/3600)}</text>`;
+  c.rates.forEach(([r,a,b])=>{ by[r]=(by[r]||0)+b-a; g+=`<rect x="${hx(c,a)}" y="160" width="${Math.max(.5,hx(c,b)-hx(c,a))}" height="8" fill="var(--back)" opacity="${rateOp(r)}"/>`; });
+  const rs=Object.keys(by).map(Number).sort((a,b)=>a-b);
+  return `<svg id="shgt" viewBox="0 0 ${SW} ${H}" role="img" aria-label="Height through the flight, highest ${fmt(top)} ft">${g}
+    <polygon points="${HX[0]},150 ${pts} ${HX[1]},150" fill="var(--back)" opacity=".12"/><polyline points="${pts}" fill="none" stroke="var(--back)" stroke-width="2" stroke-linejoin="round"/><line id="shair" y1="8" y2="168" stroke="var(--muted)" visibility="hidden"/></svg>
+    <div class="muted skey">Flown at: ${rs.map(r=>`<span><i style="opacity:${rateOp(r)}"></i>${r}x, ${Math.max(1,Math.round(by[r]/60))} min</span>`).join('')}</div>`;
+}
+function heightHover(c){
+  const v=$('#shgt'), h=$('#shair'), out=$('#sread'), idle='Point at the chart for details', P=c.points; out.textContent=idle;
+  v.onpointermove=e=>{ const b=v.getBoundingClientRect(), s=((e.clientX-b.left)*SW/b.width-HX[0])/(HX[1]-HX[0])*P[P.length-1][0];
+    const p=P.reduce((a,q)=>Math.abs(q[0]-s)<Math.abs(a[0]-s)?q:a), r=c.rates.find(q=>p[0]>=q[1]&&p[0]<=q[2]), x=hx(c,p[0]);
+    h.setAttribute('x1',x); h.setAttribute('x2',x); h.setAttribute('visibility','visible');
+    out.textContent=`${hm(p[0]/3600)} · ${fmt(Math.max(0,p[3]))} ft · ${p[4]} kt · ${(p[5]/1000).toFixed(1)} t fuel${r?` · ${r[0]}x`:''}`; };
+  v.onpointerleave=()=>{ h.setAttribute('visibility','hidden'); out.textContent=idle; };
+}
+function touchChart(T,land){
+  const top=Math.max(...T.map(p=>p[1]),20), x=s=>HX[0]+(HX[1]-HX[0])*(s+6)/10, y=a=>114-104*a/top, st=top>60?50:top>30?25:10;
+  let g=''; for(let a=0;a<=top*1.03;a+=st) g+=`<line x1="${HX[0]}" x2="${HX[1]}" y1="${y(a)}" y2="${y(a)}" stroke="var(--line)"/><text x="42" y="${y(a)+4}" text-anchor="end">${a?a+' ft':'0'}</text>`;
+  for(let s=-6;s<=4;s+=2) g+=`<text x="${x(s)}" y="134" text-anchor="${s===-6?'start':s===4?'end':'middle'}">${s>0?'+':s<0?'−':''}${Math.abs(s)} s</text>`;
+  const at=T.reduce((a,q)=>Math.abs(q[0])<Math.abs(a[0])?q:a)[1];
+  return `<svg viewBox="0 0 ${SW} 138" role="img" aria-label="Height in the last seconds before touchdown">${g}<polyline points="${T.map(p=>x(p[0]).toFixed(1)+','+y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--back)" stroke-width="2"/>
+    <line x1="${x(0)}" x2="${x(0)}" y1="40" y2="${y(at)}" stroke="var(--muted)"/><circle cx="${x(0)}" cy="${y(at)}" r="5" fill="var(--back)" stroke="var(--panel)" stroke-width="2"/>
+    <text x="${x(0)+6}" y="44" style="fill:var(--text);font-size:12px">Wheels down${land?`: ${land.g.toFixed(2)} g${land.fpm==null?'':`, ${fmt(land.fpm).replace('-','−')} ft/min`}`:''}</text></svg>`;
+}
+function moneyBars(m){
+  const rows=[['Cargo revenue',m.revenue],['Aircraft hire',-m.hire-m.minimum_hire],['Airport and handling fees',-m.fees],['Fuel',-m.fuel],['Sales commission',-m.commission],['Insurance',-m.insurance]].filter((r,i)=>!i||r[1]);
+  let run=m.revenue, lo=Math.min(0,m.profit), hi=Math.max(m.revenue,1), x=v=>100*(v-lo)/(hi-lo);
+  const bar=(n,v,a,b,col,bold)=>`<div class="mrow"><span class="muted">${n}</span><span class="mbar"><i style="left:${x(Math.min(a,b))}%;width:${Math.max(.5,Math.abs(x(a)-x(b)))}%;background:${col}"></i></span><span class="num">${bold?`<b class="${v>=0?'pos':'neg'}">${usd(v)}</b>`:usd(v)}</span></div>`;
+  return rows.map(([n,v],i)=>{ if(!i) return bar(n,v,0,v,'var(--muted)'); const a=run; run+=v; return bar(n,v,a,run,'var(--none)'); }).join('')
+    +bar(m.profit>=0?'Profit':'Loss',m.profit,0,m.profit,m.profit>=0?'var(--good)':'var(--bad)',true)
+    +(m.minimum_hire?`<div class="muted">Aircraft hire includes ${usd(m.minimum_hire)} because the mission was shorter than the minimum hire time.</div>`:'');
 }
 async function endSession(){
   try{ render(await api('/api/session/end',{})); toast(B.mission?`Session closed. ${B.mission.airframe} waits at ${B.mission.location}.`:'Session closed.'); }catch(e){ toast(e.message); }

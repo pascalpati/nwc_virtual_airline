@@ -2,7 +2,7 @@
   "_note": "How ACARS recognises each type (any of these in the simulator's aircraft title or model) and whether its payload reading has been checked on a real flight. Until payload_checked is true, the reading is shown but doesn't change the pay.",
   "types": {
     "B738F": {"match": ["737-8", "737 8", "B738", "737800", "73BCF", "73BDSF"], "payload_checked": false},
-    "B772F": {"match": ["777F", "777-F", "777-200F", "B77F", "77F", "777"], "payload_checked": false},
+    "B772F": {"match": ["777F", "777-F", "777-200F", "B77F", "77F", "777"], "payload_checked": true},
     "MD11F": {"match": ["MD-11", "MD11"], "payload_checked": false},
     "RJ1HQT": {"match": ["RJ100", "RJ1H", "RJ-100", "AVRO", "146"], "payload_checked": false}
   }

@@ -63,7 +63,7 @@ class Sim extends EventEmitter {
   constructor(log) {
     super();
     this.log = log; this.clock = new SimClock(); this.seg = 0; this.title = '';
-    this.handle = null; this.timer = null; this.missing = new Set(); this.stopped = false;
+    this.handle = null; this.timer = null; this.missing = new Set(); this.stopped = false; this.waiting = false;
   }
 
   start() { this._connect(); }
@@ -73,7 +73,7 @@ class Sim extends EventEmitter {
     this.timer = null;
     try {
       const { recvOpen, handle } = await open('NWC ACARS', Protocol.KittyHawk);
-      this.handle = handle;
+      this.handle = handle; this.waiting = false;
       this.seg += 1;
       this.slow = null; this.sw = null; this.low = false; this.defs = {}; this.adds = new Map(); this.nextId = 1;
       this.log(`Connected to ${recvOpen.applicationName}`);
@@ -89,6 +89,7 @@ class Sim extends EventEmitter {
       handle.requestDataOnSimObject(TITLE_ID, TITLE_ID, SimConnectConstants.OBJECT_ID_USER, SimConnectPeriod.SECOND, CHANGED);
       this.emit('state', { sim: true, title: this.title });
     } catch (e) {
+      if (!this.waiting) { this.waiting = true; this.log('ACARS is running and waiting for MSFS. It connects by itself when the simulator has loaded'); }
       this._retry();                     // the simulator isn't running yet
     }
   }
