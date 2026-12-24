@@ -209,3 +209,7 @@ TASK 16 — NEWSKY CLEAN-UP                                          [ ] PENDING
   16.1 [ ] Move the aircraft in Newsky to the start positions in
             data/fleet.json (set 2026-12-19 by visualisation/
             placement_study.py). From the old Task 12.
+  16.2 [ ] Add Nairobi to Newsky too (only needed for flights logged there):
+            6366/6663 OMDB-HKJK (777F, MD-11F), 6665/6566 HKJK-FAOR and
+            566/6605 EDDP-HKJK (777F). Added to data/routes.json on
+            2026-12-24; a new Newsky import keeps them (added_here).
