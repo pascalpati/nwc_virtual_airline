@@ -356,6 +356,21 @@ class Score(unittest.TestCase):
         self.assertEqual((s["total"], self.part(s, "to_lights")), (100, 2))
 
 
+class UrgentExpress(unittest.TestCase):
+    """Small premium loads that give the RJ100 work (market.urgent_express)."""
+
+    def test_rj100_gets_paying_runs(self):
+        co = Company.new(seed=3, path=Path(tempfile.mkdtemp()) / "w.json", world=WORLD)
+        self.addCleanup(shutil.rmtree, co.path.parent, ignore_errors=True)
+        e, paying = co.e, 0
+        next(a for a in e.airframes if a.code == "RJ1HQT").location = "EGNX"
+        for _ in range(30):
+            e.start_day()
+            paying += any(d["code"] == "RJ1HQT" and d["kind"] == "cargo" and d["profit"] > 0
+                          for _, d in session_options(e))
+        self.assertGreater(paying, 5)
+
+
 class Board(unittest.TestCase):
     """The API and the money, with SimBrief faked."""
 

@@ -13,7 +13,7 @@
     "bankruptcy_rule": "cash below minus the credit line at the start of a day, or no affordable hire with cash below zero"
   },
   "hire": {
-    "note": "Ad-hoc ACMI hire (aircraft, crew, maintenance, insurance) from the partner pool, paid up front for each session. Rates are short-notice ad-hoc prices: the operator's own costs (crew + maintenance + lease per block hour, src/tools/operating_costs.py) x ~1.4-1.8, highest for widebodies. Positioning (ferry) hours are billed at the same rate. NWC pays fuel, landing, handling and air-traffic charges itself. Tuned with visualisation/economy_sim.py.",
+    "note": "Ad-hoc ACMI hire (aircraft, crew, maintenance, insurance) from the partner pool, paid up front for each session. Rates are short-notice ad-hoc prices: the operator's own costs (crew + maintenance + lease per block hour, src/tools/operating_costs.py) x ~1.4-1.8, highest for widebodies; the 737 is ~1.1 since 2026-12-28 so that more of its small loads pay (was 4500). Positioning (ferry) hours are billed at the same rate. NWC pays fuel, landing, handling and air-traffic charges itself. Tuned with visualisation/economy_sim.py.",
     "types": {
       "B772F": {
         "usd_per_bh": 13500,
@@ -24,7 +24,7 @@
         "min_bh": 3.0
       },
       "B738F": {
-        "usd_per_bh": 4500,
+        "usd_per_bh": 3600,
         "min_bh": 1.5
       },
       "RJ1HQT": {
@@ -61,6 +61,15 @@
     "consolidation": 4,
     "rate_factor": 1.0,
     "index_mean": 1.0,
+    "urgent_express": {
+      "_note": "Small urgent express loads at a premium on short routes, so the RJ100 (about 9 t) has work: a flight costs about $1.50 per kg, normal express pays about $1.02 (2026-12-28). prob_per_route_day: chance of a batch per route and direction each company day at the default market share. shipments: how many in a batch. rate_multiplier: times the normal express price. The routes must allow RJ1HQT in data/routes.json.",
+      "hub": "EGNX",
+      "spokes": ["EGPH", "EGPF", "EGAA", "EIDW", "EINN"],
+      "prob_per_route_day": 0.10,
+      "shipments": [2, 5],
+      "weight_kg": [800, 3000],
+      "rate_multiplier": 1.8
+    },
     "note": "share_base: fraction of the network's cargo NWC is offered at reputation 50; the default for a new company. difficulty: the share_base each start-up difficulty gives (dispatch_board.py --new --difficulty); a company keeps its own share_base in its save. index: the market rate multiplier, a mean-reverting random walk around index_mean (set index_mean below 1 for a slump such as 2023, above 1 for a boom such as 2021). consolidation: NWC wins a route's cargo as a block of 1 to 2k-1 shipments (mean k) instead of single shipments: the same cargo on average, in fewer and fuller loads. rate_factor: multiplies every job's price (overall rate level, for tuning). warmup_days: cargo-only days run before day 1 of a new company, so day 1 starts with a filled market (like day 3) instead of one day's cargo."
   },
   "reputation": {

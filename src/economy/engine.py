@@ -15,13 +15,14 @@ from __future__ import annotations
 import json
 import math
 import random
+import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
 from src.tools.cargo_job_tool import (
-    EXPIRY_HOURS, SURGE_PROB, calculate_job_count, generate_single_job, _generate_surge_job,
+    EXPIRY_HOURS, SURGE_PROB, calculate_job_count, calculate_revenue, generate_single_job, _generate_surge_job,
 )
 from src.tools.contracts import contract_leg, load_contracts
 from src.tools.flight_calculator import CRUISE_SPEED_KT, _DEFAULT_CRUISE_SPEED_KT, haversine_nm
@@ -222,6 +223,7 @@ class Economy:
             self.day = d
             self._expire()
             self._generate_jobs()
+            self._generate_urgent_express()
         self.day = 0
 
     # -- calendar --------------------------------------------------------------
@@ -279,6 +281,7 @@ class Economy:
         self.reputation += r["decay_toward_50_per_day"] * (50 - self.reputation)
         self._expire()
         self._generate_jobs()
+        self._generate_urgent_express()
         self._offer_charters()
         if self.cash < -c["credit_line_usd"]:
             self.bankrupt_day = self.day
@@ -320,6 +323,28 @@ class Economy:
             if random.random() < SURGE_PROB.get(origin.get("node_role", "focus_city"), 0) * frac:
                 d = random.choice(per_kg)
                 self._add_job(_generate_surge_job(origin, self.w.airports[d], dt), o, d)
+
+    def _generate_urgent_express(self) -> None:
+        """Small urgent express loads on short routes, at a premium: work for
+        the RJ100 (any type allowed on the route may carry them)."""
+        u = self.p["market"].get("urgent_express")
+        if not u:
+            return
+        chance = u["prob_per_route_day"] * self.market_share / self.p["market"]["share_base"]
+        for spoke in u["spokes"]:
+            for o, d in ((u["hub"], spoke), (spoke, u["hub"])):
+                if (o, d) not in self.w.pairs or random.random() >= chance:
+                    continue
+                a, b = self.w.airports[o], self.w.airports[d]
+                for _ in range(random.randint(*u["shipments"])):
+                    kg = round(random.uniform(*u["weight_kg"]))
+                    self._add_job({
+                        "job_id": str(uuid.uuid4()), "cargo_type": "express_courier",
+                        "weight_kg": kg, "volume_m3": round(kg / random.uniform(60, 120), 2),
+                        "revenue_usd": u["rate_multiplier"] * calculate_revenue(
+                            kg, self.w.nm(o, d), "express_courier", a.get("cargo_demand_index") or 50,
+                            origin_country=a.get("country_code"), dest_country=b.get("country_code")),
+                    }, o, d)
 
     def _add_job(self, job: Optional[dict], o: str, d: str) -> None:
         if not job:

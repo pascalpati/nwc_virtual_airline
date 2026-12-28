@@ -360,6 +360,14 @@ async function loadBest(){
   const {options}=await api('/api/options');
   ALL=options; drawNetwork(); showBest();
 }
+const withFerry = o => o.position?o.position.profit:-Infinity;      // a run's result with bringing an aircraft there
+function bestPerType(opts){                    // each type's best run today, so small aircraft aren't buried under widebody profits
+  const max=(xs,f)=>xs.reduce((a,b)=>a===null||f(b)>f(a)?b:a,null);
+  return Object.keys(TYPE_NAME).filter(c=>B.airframes.some(a=>a.code===c)).map(code=>{
+    const mine=opts.filter(o=>o.code===code), here=max(mine.filter(o=>o.here),o=>o.profit), away=max(mine.filter(o=>!o.here&&o.position),withFerry);
+    const o = here&&here.profit>0 ? here : away&&withFerry(away)>0 ? away : here;
+    return {code,o,why:B.airframes.some(a=>a.code===code&&a.available)?'no cargo within reach pays today.':'all in maintenance.'}; });
+}
 function setFilter(f){ FILTER=f; showTab('best'); showBest(); }
 function showBest(){
   const opts=FILTER?ALL.filter(FILTER.test):ALL, box=$('#p-best'), c=B.company; ALL.forEach(o=>OPTS[o.id]=o);
@@ -367,10 +375,12 @@ function showBest(){
   const note=s=>`<div class="muted" style="margin:0 2px 8px">${s}</div>`;
   if(TRIP) box.innerHTML=note('Add runs below, or accept the trip as it is.'+all)+tripPanel()+tripRuns(opts);
   else{
-    const here=opts.filter(o=>o.here), total=o=>o.position?o.position.profit:-Infinity, away=opts.filter(o=>!o.here&&o.profit>0).sort((a,b)=>total(b)-total(a));
+    const top=FILTER?[]:bestPerType(opts), shown=new Set(top.map(t=>t.o)), rest=opts.filter(o=>!shown.has(o));
+    const here=rest.filter(o=>o.here), away=rest.filter(o=>!o.here&&o.profit>0).sort((a,b)=>withFerry(b)-withFerry(a));
     box.innerHTML = note(c.session_open?`Every card is one cargo run. Fly it alone, or add more runs to make a trip of up to ${c.max_legs} legs.${all}`:`Preview of today's cargo. Start a session to fly; new cargo will appear.${all}`)
-      + `<h4 class="sec">An aircraft is there</h4>${here.map(card).join('')||'<div class="muted">No cargo where the aircraft stand.</div>'}`
-      + (away.length?`<h4 class="sec">No aircraft there yet</h4>${note('The profit includes bringing an aircraft there. Where that loses money, adding another run to the trip may still make it pay.')}${away.map(card).join('')}`:'');
+      + (FILTER?'':`<h4 class="sec">Best run for each aircraft type</h4>${top.map(t=>t.o?card(t.o):`<div class="card muted" style="cursor:default">${TYPE_NAME[t.code]}: ${t.why}</div>`).join('')}`)
+      + `<h4 class="sec">${FILTER?'An':'Other runs: an'} aircraft is there</h4>${here.map(card).join('')||`<div class="muted">${FILTER?'No cargo where the aircraft stand.':'None.'}</div>`}`
+      + (away.length?`<h4 class="sec">${FILTER?'No':'Other runs: no'} aircraft there yet</h4>${note('The profit includes bringing an aircraft there. Where that loses money, adding another run to the trip may still make it pay.')}${away.map(card).join('')}`:'');
   }
   if(selected && $('#c-'+selected)){ $('#c-'+selected).classList.add('sel'); $('#d-'+selected).classList.remove('hidden'); }
 }

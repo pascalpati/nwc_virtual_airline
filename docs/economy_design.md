@@ -152,10 +152,11 @@ Then you fly:
 |---|---|---|---|
 | B772F | 13,500 | 4.0 h | ~7,600 |
 | MD11F | 9,700 | 3.0 h | ~5,300 |
-| B738F | 4,500 | 1.5 h | ~3,300 |
+| B738F | 3,600 (4,500 until 2026-12-28) | 1.5 h | ~3,300 |
 | RJ1HQT | 3,100 | 1.5 h | ~2,000 |
 
-Short-notice ad-hoc hire costs 1.4–1.8 times the operator's own costs. The
+Short-notice ad-hoc hire costs 1.4–1.8 times the operator's own costs, except
+the 737 at about 1.1 times: lowered so that more of its small loads pay. The
 markup is highest for widebodies, where the operator carries the most
 capital.
 
@@ -179,6 +180,13 @@ as in real airlines.
 - **The existing cargo model stays as it is:** per-kg yields (directional
   rates, cargo-type premiums, seasons, demand), payload-range and airport
   weight limits.
+
+- **Urgent express for the RJ100** (`market.urgent_express`, 2026-12-28):
+  batches of 2–5 shipments of 0.8–3 t between East Midlands and Edinburgh,
+  Glasgow, Belfast, Dublin and Shannon, at 1.8 times the normal express
+  price. A batch appears on about 10% of days per route and direction. An
+  RJ100 flight costs about $1.50 per kg there and normal express pays about
+  $1.02, so without the premium it never pays. The 737 may carry it too.
 
 ### 3.4 Charters (pop-ups)
 
