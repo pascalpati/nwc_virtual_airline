@@ -131,7 +131,7 @@ SimConnect client.
   has no effect.
 - **Fuel** is fuel at Out minus fuel at In. A jump in the tanks is flagged.
 - A released flight can be cancelled before Off at no cost.
-- The session can't be ended or skipped while a flight is released.
+- The day can't be ended or skipped while a flight is released.
 - An overrun past 14 hours or the credit limit still settles: the flight has
   already happened.
 

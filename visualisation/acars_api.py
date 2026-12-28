@@ -247,6 +247,8 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
                      "changed": changed, "diverted": val["diverted"], "landing": fl.get("landing")}
             co().flights.append(short)
             co().save()
+            if done:
+                co().next_day()                   # the report above is still about the day flown
             try:                                  # the money is settled: a full disk must not undo it
                 folder(fl["id"]).mkdir(parents=True, exist_ok=True)
                 (folder(fl["id"]) / "report.json").write_text(json.dumps(dict(

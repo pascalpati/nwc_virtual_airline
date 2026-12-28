@@ -189,6 +189,11 @@ class Company:
         self.session_open = True
         self.save()
 
+    def next_day(self) -> None:
+        """The board always has a day open: once one is over, the next begins."""
+        if not self.session_open and not self.bankrupt:
+            self.start_session()
+
     def fly(self, m: Mission) -> Result:
         """Settle a mission with the estimated block hours and fuel (actuals: todo 13.4/14)."""
         if not self.session_open:
@@ -209,7 +214,7 @@ class Company:
             raise RuntimeError("no open session")
         self._not_released()
         if self.mission and self.mission["session"]["legs"]:
-            raise RuntimeError("legs were flown this session: end the session instead")
+            raise RuntimeError("legs were flown today: go on to the next day instead")
         self.e.end_day(None, None)
         self.session_open = False
         self.save()
@@ -281,8 +286,8 @@ class Company:
             return res, "start a session first"
         s, cap = self._session(), self.e.p["session"]["max_block_hours"]
         if s["legs"] and s["block_hours"] + res.block_hours > cap:
-            return res, (f"this session already has {s['block_hours']:.1f} h; with {res.block_hours:.1f} h more "
-                         f"it would pass {cap:g} h: fly it next session")
+            return res, (f"today already has {s['block_hours']:.1f} h; with {res.block_hours:.1f} h more "
+                         f"it would pass {cap:g} h: press \"Next day\" to go on")
         if not self.e.affordable(res):
             return res, "not enough cash and credit for this leg's costs"
         return res, ""
@@ -405,7 +410,7 @@ class Company:
             raise RuntimeError("no open session")
         self._not_released()
         if not self.mission or not self._session()["legs"]:
-            raise RuntimeError("no leg flown this session: fly one, or skip the session")
+            raise RuntimeError("no leg flown today: fly one, or skip the day")
         self._close_session()
         self.save()
 

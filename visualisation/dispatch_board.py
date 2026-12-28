@@ -2,9 +2,9 @@
 
 Shows the saved company (data/company/nwc_company.json, todo 13.2) on a map:
 where every pool aircraft is parked, which airports have open cargo, the
-charter pop-ups, and the best missions for this session. Start a session,
-pick a mission (or build your own legs) and accept it: its cargo is frozen
-and you fly it leg by leg, in this session or later ones. Each leg needs a
+charter pop-ups, and today's best runs. Pick a mission (or build your own legs)
+and accept it: its cargo is frozen and you fly it leg by leg, today or on later
+days. The next day starts by itself when a mission is finished. Each leg needs a
 SimBrief plan and a release, and settles on its flight report: recorded by
 ACARS or filed by hand (docs/acars_design.md, acars_api.py).
 
@@ -283,16 +283,6 @@ def api_simbrief():
     return jsonify({"airframe": m.airframe.name, "legs": out, "note": note})
 
 
-@app.post("/api/session/start")
-def api_start():
-    with LOCK:
-        try:
-            co().start_session()
-        except RuntimeError as ex:
-            return _error(str(ex))
-        return jsonify(_board())
-
-
 @app.post("/api/accept")
 def api_accept():
     """Accept a mission: hire the aircraft, freeze its cargo; fly it leg by leg."""
@@ -316,6 +306,7 @@ def api_end():
             co().end_session()
         except RuntimeError as ex:
             return _error(str(ex))
+        co().next_day()
         return jsonify(_board())
 
 
@@ -326,6 +317,7 @@ def api_abandon():
             co().abandon()
         except RuntimeError as ex:
             return _error(str(ex))
+        co().next_day()
         STATE["options"] = {}
         return jsonify(_board())
 
@@ -337,6 +329,7 @@ def api_skip():
             co().skip()
         except RuntimeError as ex:
             return _error(str(ex))
+        co().next_day()
         return jsonify(_board())
 
 
@@ -395,6 +388,7 @@ def main() -> None:
     else:
         STATE["co"] = Company.load(args.save, world=world)
         print(f"Loaded {args.save} (company day {co().e.day})")
+    co().next_day()                             # a new company, or a save from between two days
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Dispatch board: {url}")
     if args.open:

@@ -618,6 +618,46 @@ class Board(unittest.TestCase):
                 self.assertIn("landed", r["error"])
                 self.co.cancel_flight()
 
+    def test_the_next_day_starts_by_itself(self):
+        e, day = self.co.e, self.co.e.day
+        self.released()
+        r = self.post("/api/flight/file", {"by_hand": True, "note": "n"})
+        rep = self.c.get(f"/api/flights/{r['id']}").json
+        self.assertTrue(r["done"])
+        self.assertEqual((rep["day"], rep["company"]["pays_day"], e.history[-1]["day"]), (day, day + 3, day))
+        c = r["board"]["company"]
+        self.assertEqual((c["day"], c["session_open"], r["board"]["mission"]), (day + 1, True, None))
+        self.assertEqual(rep["company"]["equity"], e.history[-1]["equity"])       # the day flown, not the new one
+        before = e.reputation
+        c = self.post("/api/skip")["company"]
+        self.assertEqual((c["day"], c["session_open"]), (day + 2, True))
+        self.assertAlmostEqual(e.reputation, before - 0.5, delta=0.1)
+        again = Company.load(self.dir / "w.json", world=WORLD)                    # and it is saved
+        self.assertEqual((again.e.day, again.session_open), (day + 2, True))
+        for x in self.c.get("/api/options").json["options"]:
+            if x["here"] and x["affordable"]:
+                self.post("/api/accept", {"id": x["id"]})
+                self.assertEqual(self.post("/api/abandon")["company"]["day"], day + 3)
+                break
+
+    def test_a_trip_goes_on_over_days(self):
+        self.co.mission["legs"].append(dict(self.x, o=self.x["d"], d=self.x["o"], jobs=[], payload_kg=0, revenue_usd=0.0))
+        day = self.co.e.day
+        self.released()
+        b = self.post("/api/flight/file", {"by_hand": True, "note": "n"})
+        self.assertEqual((b["done"], b["board"]["company"]["day"]), (False, day))       # not after the first leg …
+        self.assertIn("flown today", self.post("/api/skip", code=400)["error"])
+        b = self.post("/api/session/end")                                              # … but the player may go on
+        self.assertEqual((b["company"]["day"], b["company"]["session_open"], b["mission"]["next"]), (day + 1, True, 1))
+
+    def test_bankruptcy_stops_the_days(self):
+        self.post("/api/abandon")
+        self.co.e.cash, self.co.e.receivables = -9e6, []
+        self.assertTrue(self.post("/api/skip")["company"]["bankrupt"])
+        self.co.session_open = False
+        self.co.next_day()
+        self.assertFalse(self.co.session_open)
+
     def test_bad_reports(self):
         self.released()
         for body in ({"block_hours": "x"}, {"block_hours": 99}, {"fuel_kg": -1}, {"payload_kg": 1e9}, {"fuel_kg": "nan"}):
@@ -676,7 +716,8 @@ class EndToEnd(Board):
     test_recorded_flight_settles_on_actuals = test_diversion_costs = test_cancel_costs_nothing = None
     test_bad_reports = test_unlikely_fuel_uses_the_plan = test_plan_endpoint = None
     test_board_restart_in_flight = test_stopped_flight_can_be_flown_again = None
-    test_landed_flight_is_filed_unless_it_came_back = None
+    test_landed_flight_is_filed_unless_it_came_back = test_the_next_day_starts_by_itself = None
+    test_a_trip_goes_on_over_days = test_bankruptcy_stops_the_days = None
 
     def test_board_restarts_after_the_simulator_closed(self):
         """Nothing new to send, but the board has forgotten most of the flight: it gets it back."""

@@ -84,6 +84,12 @@ aircraft is expensive.
 
 ### 3.1 A session (one company day)
 
+**On the dispatch board a day is always open** (2026-12-28): it ends by
+itself when a mission is finished or abandoned, and the next one starts at
+once with new cargo. "Skip to next day" moves on without flying (−0.5
+reputation); "Next day" does so partway through a mission, for example at
+the 14-hour limit. Nothing changes while you are away.
+
 At the start of the session:
 1. Customers' payments that have fallen due arrive. The sales commission
    (5% of revenue) is paid out of them.
@@ -127,7 +133,7 @@ Then you fly:
     mission is open at a time.
 13. **Abandoning** a mission: cargo already delivered is paid; the rest goes
     back to the market, and reputation drops as for a skipped session
-    (−0.5). An open session closes.
+    (−0.5). The day ends and the next begins.
 14. The aircraft stays at the last destination. Its hours count toward its
     next maintenance check, which starts after the mission's last leg.
 
