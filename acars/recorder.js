@@ -126,7 +126,7 @@ class Recorder {
   unassigned(x, urgent) {
     const still = x.og && !x.eng && x.gs < 0.5;       // whatever the brake: MSFS shows a parked aircraft in its menu
     if (!this.spare || this.spare.done) {
-      if (still || (Math.abs(x.lat) < 0.05 && Math.abs(x.lon) < 0.05)) return;
+      if (still || (Math.abs(x.lat) < 0.05 && (Math.abs(x.lon) < 0.05 || Math.abs(x.lon - 90) < 0.05))) return;
       this.spare = newSpare();
     }
     if (this.asked && !this.spare.warned) {      // not before the board has answered, or failed to
@@ -149,16 +149,18 @@ class Recorder {
       let a;
       if (f && f.sent < f.live.length) {
         const upto = Math.min(f.live.length, f.sent + BATCH);
-        a = await this.link.call('POST', '/api/acars/live', { flight: f.id, from: f.sent, seq: upto, title: this.state.title, samples: f.live.slice(f.sent, upto) });
-        const lost = a.flight && a.flight.id === f.id && a.seq < upto;
-        if (lost) log('The board restarted: sending it the missing part of the flight again');
-        f.markSent(lost ? a.seq : upto);
-        if (f.sent < f.live.length) wait = 0;
+        a = await this.link.call('POST', '/api/acars/live', { flight: f.id, from: f.sent, seq: upto, sim: this.state.sim, title: this.state.title, samples: f.live.slice(f.sent, upto) });
+        f.markSent(upto);
       } else {
         a = await this.link.call('GET', `/api/acars/flight?sim=${this.state.sim ? 1 : 0}&title=${encodeURIComponent(this.state.title)}`);
       }
       if (this.trouble) { log('The board answers again'); this.trouble = ''; }
       this.follow(a);
+      const g = this.flight;
+      if (g && a.flight && a.flight.id === g.id) {          // also when nothing new was sent: it may have restarted long after the simulator closed
+        if (a.seq < g.sent) { log('The board restarted: sending it the missing part of the flight again'); g.markSent(a.seq); }
+        if (g.sent < g.live.length) wait = 0;
+      }
       if (a.want_recording && this.flight && a.flight && a.flight.id === this.flight.id) {
         this.flight.flush();
         const gz = zlib.gzipSync(fs.readFileSync(this.flight.file('rec.jsonl')));

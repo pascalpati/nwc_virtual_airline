@@ -468,7 +468,7 @@ async function releaseFlight(){
   const ms=B.mission, l=ms.legs[ms.next], p=ms.plan;
   if(!confirm(`Release ${l.o}→${l.d} with ${ms.airframe}?\nPlan: ${hm(p.block_hours)} block, ${(p.fuel_kg/1000).toFixed(1)} t fuel, about ${usd(ms.next_profit)} on this leg.`
     +(p.short_kg?`\n\n${(p.short_kg/1000).toFixed(1)} t of cargo stays behind, unpaid.`:''))) return;
-  try{ render(await api('/api/flight/release',{leave_behind:!!p.short_kg})); toast('Released. ACARS records from here.'); }catch(e){ toast(e.message); }
+  try{ render(await api('/api/flight/release',{leave_behind:!!p.short_kg})); toast('Released. ACARS records from here.'); }catch(e){ toast(e.message,6000); try{ render(await api('/api/board')); }catch(_){} }
 }
 let FL=null, FL_TIMER=null, FL_KEY='';
 const LAMP={off:'<b>ACARS is not running.</b> Open NWC on your desktop before you fly.',no_sim:'<b>ACARS is running</b>, waiting for MSFS to start.',
@@ -511,7 +511,7 @@ function drawFlight(){
        <div><b>${(v.fuel_kg/1000).toFixed(1)} t</b><span>fuel on board</span></div><div><b>${fmt(v.togo_nm)} nm</b><span>to go${v.eta_min!=null?` · ${hm(v.eta_min/60)} real time`:''}</span></div></div>`
       :`<div class="muted" style="margin-top:4px">${a.state==='off'?'Open NWC on your desktop to start ACARS.':a.state==='no_sim'?'ACARS is running. Start MSFS and load the aircraft at '+f.o+'.':'Waiting for the aircraft: load it at '+f.o+'.'}</div>`)
    + (f.phase==='waiting'&&f.checks.length?`<div style="margin-top:6px">${f.checks.map(c=>`<div class="${c.ok===false?'cap':'muted'}">${c.ok===false?'⚠':c.ok?'✓':'·'} ${esc(c.text)}</div>`).join('')}</div>`:'')
-   + flags + (a.state==='lost'?'<div class="neg">No word from ACARS. It keeps recording on the PC and catches up by itself. If the flight can\'t continue, fly it again or file by hand.</div>':'')
+   + flags + (a.state==='lost'?'<div class="neg">No word from ACARS. It keeps recording on the PC and catches up by itself.</div>':'') + stoppedBox(f)
    + `<div class="row" style="margin-top:8px"><button onclick="cancelFlight()">${f.phase==='waiting'?'Cancel release':'Fly it again'}</button><span>${v?'<button onclick="showPlane()">Show on map</button> ':''}<button onclick="fileByHand()">File by hand</button></span></div>`;
 }
 function fileByHand(){ $('#flight').dataset.hand=1; drawFlight(); }
@@ -536,9 +536,18 @@ async function fileReport(id,hand){
   try{ const r=await api('/api/flight/file',body); FL_KEY=''; render(r.board);
        flightSummary(r.id); }catch(e){ toast(e.message,6000); }
 }
+function stoppedBox(f){
+  const s=f.stopped; if(!s) return '';
+  const when=s.at?new Date(s.at*1000).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  return `<div style="margin-top:8px;padding:7px 9px;border:1px solid var(--thin);border-radius:6px"><b>The simulator has stopped sending this flight.</b>${when?` <span class="muted">Last data: ${when}.</span>`:''}
+   <div style="margin-top:4px"><b>Continue it:</b> load the aircraft ${s.in_air?`in the air, within ${s.nm} nm of its place on the map, at ${fmt(s.alt)} ft (±${fmt(s.ft)})`:'where it stood'}, with ${(s.fuel_kg/1000).toFixed(1)} t of fuel (±${(s.fuel_tol_kg/1000).toFixed(1)}). ACARS carries on by itself.</div>
+   <div><b>Fly it again:</b> takes the release back at no cost and keeps the cargo. This recording won't count.</div>
+   <div><b>File by hand:</b> settles the leg on the planned figures, without a pilot score.</div></div>`;
+}
 async function cancelFlight(){
-  if(!confirm('Take the release back?\nNothing is charged. The leg can be released and flown again.')) return;
-  try{ FL_KEY=''; render(await api('/api/flight/cancel',{})); }catch(e){ toast(e.message); }
+  const f=FL&&FL.flight, air=f&&f.flying;
+  if(!confirm(air?'This flight is in the air and being recorded.\nStop it and fly the leg again? This recording won\'t count. Nothing is charged.':'Take the release back?\nNothing is charged. The leg can be released and flown again.')) return;
+  try{ FL_KEY=''; render(await api('/api/flight/cancel',{sure:air})); }catch(e){ toast(e.message); }
 }
 function drawFlights(){
   const fs=[...(B.flights||[])].reverse();

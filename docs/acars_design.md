@@ -173,7 +173,7 @@ isn't linked to the leg automatically. You decide on the report.
 
 | Event | Proposed rule |
 |---|---|
-| Simulator crash or connection lost | Recording is kept. If the flight resumes near the same position, altitude and fuel, it continues and the gap is flagged. Otherwise choose: fly it again at no cost, or settle on planned figures without a score |
+| Simulator crash or connection lost | Recording is kept. If the flight resumes near the same position (50 nm), altitude (5,000 ft) and fuel (10%), it continues and the gap is flagged; places MSFS shows while loading are ignored. Loaded at the departure airport instead, it starts again. Otherwise choose: fly it again at no cost, or settle on planned figures without a score. "Fly it again" is possible until the aircraft has landed somewhere other than the departure airport; in the air it asks first |
 | ACARS missed the flight | Fill in the same report by hand, pre-filled from the SimBrief plan. No score |
 | Wrong figure recorded | Correct it with a reason. The recorded value is kept beside it |
 | Diversion | Actual hire and fuel, revenue −25%, and NWC recovers the aircraft and cargo to the planned destination for a fixed fee (2 block hours of hire). The leg then counts as flown |

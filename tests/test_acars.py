@@ -356,6 +356,57 @@ class Score(unittest.TestCase):
         self.assertEqual((s["total"], self.part(s, "to_lights")), (100, 2))
 
 
+class Restarting(unittest.TestCase):
+    """What MSFS shows after a crash, while loading and in its menu (seen 2026-12-24 and -26)."""
+    MENU = {"lat": 0.0, "lon": 90.000323, "alt": 231, "agl": 200.3, "gs": 0, "og": 0, "pb": 0, "eng": 0, "fuel": 81317.7}
+    SEATTLE = {"lat": 47.5, "lon": -122.3, "alt": 130, "agl": 0, "gs": 0, "og": 1, "pb": 0, "eng": 0, "fuel": 17000.0}
+
+    def loading(self, t, seg=1):
+        base = flight()[0]
+        return ([dict(base, **self.MENU, t=t + i, seg=seg) for i in range(1, 30)]
+                + [dict(base, **self.SEATTLE, t=t + i, seg=seg) for i in range(30, 60)]
+                + [dict(base, **self.MENU, t=t + i, seg=seg) for i in range(60, 90)])
+
+    def test_released_before_msfs_starts(self):
+        s, r = run(self.loading(0)[:29] + [dict(x, t=x["t"] + 90) for x in flight()])
+        self.assertEqual((s["phase"], r["flags"]), ("in", []))
+        self.assertAlmostEqual(r["block_hours"], 4200 / 3600, 2)
+
+    def test_continues_after_loading_other_places_first(self):
+        x = flight()
+        for seg in (1, 2):                                 # MSFS stayed open, or was started again
+            cut, more = x[:2000], [dict(y, seg=seg, t=y["t"] + 100) for y in x[2010:]]
+            s, r = run(cut + self.loading(cut[-1]["t"], seg)[:60])
+            self.assertEqual((s["phase"], s["last"]["alt"]), ("interrupted", cut[-1]["alt"]))
+            rec = cut + self.loading(cut[-1]["t"], seg) + more
+            s, r = run(rec)
+            self.assertEqual((s["phase"], len(r["flags"]), r["landed_at"]), ("in", 1, "LIRF"))
+            self.assertAlmostEqual(r["block_hours"], 4190 / 3600, 2)       # the loading isn't counted
+            tidy = T.without_skips(rec, r["skips"])
+            self.assertFalse([y for y in tidy if y["lon"] < -100 or T.in_menu(y)])
+            self.assertEqual(T.replay(tidy, DEP, ARR)["times"], s["times"])
+
+    def test_fuel_shown_while_the_aircraft_is_unloaded(self):
+        x = flight()
+        last = x[2000]
+        s, r = run(x[:2000] + [dict(last, fuel=81318.1)])
+        self.assertEqual((s["last"]["fuel"], r["flags"]), (x[1999]["fuel"], []))
+        s, r = run(x[:2000] + [dict(y, fuel=y["fuel"] + 9000) for y in x[2000:]])       # really refuelled
+        self.assertIn("fuel was added during the flight", r["flags"])
+
+    def test_starts_again_from_the_gate(self):
+        x = flight()
+        for between in ([], self.loading(2000)):           # with and without passing the menu
+            s, r = run(x[:2000] + between + [dict(y, t=y["t"] + 2100) for y in x])
+            self.assertEqual((s["phase"], len(r["flags"])), ("in", 1))
+            self.assertAlmostEqual(r["block_hours"], 4200 / 3600, 2)
+
+    def test_quitting_after_landing_keeps_the_landing(self):
+        x = flight()
+        s, r = run(x[:4100] + self.loading(4100) + [dict(y, t=y["t"] + 4200) for y in x[:20]])
+        self.assertEqual((s["phase"], s["held"], s["times"]["on"]), ("interrupted", "on", 3931))
+
+
 class UrgentExpress(unittest.TestCase):
     """Small premium loads that give the RJ100 work (market.urgent_express)."""
 
@@ -381,7 +432,7 @@ class Board(unittest.TestCase):
         m, _ = next((m, d) for m, d in session_options(co.e) if m.legs[0].payload_kg > 0 and not m.charter)
         co.accept(m)
         db.STATE.update(co=co, options={}, options_day=None)
-        acars_api.CONTACT.update(at=0.0, sim=False, title="")
+        acars_api.CONTACT.update(at=0.0, sim=False, title="", flown=0.0)
         self.co, self.c, self.x = co, db.app.test_client(), co.mission["legs"][0]
 
     def tearDown(self):
@@ -532,6 +583,41 @@ class Board(unittest.TestCase):
         self.assertIsNotNone(self.co.leg_plan())           # the plan is still good
         self.post("/api/flight/release")
 
+    def test_stopped_flight_can_be_flown_again(self):
+        """2026-12-28: MSFS had closed in the descent, ACARS kept calling, and the board said "in the air"."""
+        fid = self.released()
+        live = flight(self.ap(self.x["o"]), self.ap(self.x["d"]), air_s=7200)[::15]
+        now = lambda n, w: self.post("/api/acars/live", {"flight": fid, "from": 0, "seq": n, "samples": [dict(x, w=w) for x in live[:n]]})
+        now(200, time.time())
+        self.assertIn("in the air", self.post("/api/flight/cancel", code=400)["error"])
+        self.assertIn("in the air", self.post("/api/flight/file", {"by_hand": True, "note": "n"}, 400)["error"])
+        acars_api.CONTACT["flown"] -= 100                  # no samples for a while, but ACARS is there
+        for sim in (0, 1):                                 # MSFS closed, or open in its menu
+            self.c.get(f"/api/acars/flight?sim={sim}")
+            v = self.c.get("/api/flight").json["flight"]
+            self.assertFalse(v["flying"])
+            self.assertTrue(v["stopped"]["in_air"])
+        cash = self.co.e.cash
+        self.co.mission["plan"]["made_at"] -= 90000
+        b = self.post("/api/flight/cancel")
+        self.assertEqual((self.co.e.cash, self.co.flight, b["mission"]["plan"]), (cash, None, None))   # an old plan is dropped
+        fid = self.released()
+        now(200, time.time() - 90000)                      # an old flight sent again isn't "in the air"
+        self.assertFalse(self.c.get("/api/flight").json["flight"]["flying"])
+        now(210, time.time())
+        self.post("/api/flight/cancel", {"sure": True})    # and in the air it only needs a yes
+        self.assertIsNone(self.co.flight)
+
+    def test_landed_flight_is_filed_unless_it_came_back(self):
+        for end, ok in (("d", False), ("o", True)):
+            fid = self.released()
+            s = flight(self.ap(self.x["o"]), self.ap(self.x[end]), air_s=1800)
+            self.c.post(f"/api/acars/recording?flight={fid}", data=T.pack(s))
+            r = self.post("/api/flight/cancel", code=200 if ok else 400)
+            if not ok:
+                self.assertIn("landed", r["error"])
+                self.co.cancel_flight()
+
     def test_bad_reports(self):
         self.released()
         for body in ({"block_hours": "x"}, {"block_hours": 99}, {"fuel_kg": -1}, {"payload_kg": 1e9}, {"fuel_kg": "nan"}):
@@ -589,7 +675,35 @@ class EndToEnd(Board):
     test_no_plan_no_flight = test_plan_grows_old_before_release = test_less_cargo_needs_a_yes = None
     test_recorded_flight_settles_on_actuals = test_diversion_costs = test_cancel_costs_nothing = None
     test_bad_reports = test_unlikely_fuel_uses_the_plan = test_plan_endpoint = None
-    test_board_restart_in_flight = None
+    test_board_restart_in_flight = test_stopped_flight_can_be_flown_again = None
+    test_landed_flight_is_filed_unless_it_came_back = None
+
+    def test_board_restarts_after_the_simulator_closed(self):
+        """Nothing new to send, but the board has forgotten most of the flight: it gets it back."""
+        from werkzeug.serving import make_server
+        fid, live = self.released(), flight(self.ap(self.x["o"]), self.ap(self.x["d"]), air_s=7200)[:5000:15]
+        d = self.dir / "fl" / fid
+        d.mkdir(parents=True)
+        lines = "\n".join(json.dumps(dict(x, w=1000)) for x in live) + "\n"
+        (d / "live.jsonl").write_text(lines, encoding="utf-8")
+        (d / "rec.jsonl").write_text(lines, encoding="utf-8")
+        (d / "state.json").write_text(json.dumps({"sent": len(live)}), encoding="utf-8")
+        (self.dir / "none.jsonl").write_text("", encoding="utf-8")
+        srv = make_server("127.0.0.1", 0, db.app, threaded=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        node = subprocess.Popen(["node", str(ROOT / "acars" / "recorder.js"), "--board", f"http://127.0.0.1:{srv.server_port}", "--dir",
+                                 str(self.dir / "fl"), "--replay", str(self.dir / "none.jsonl"), "--pipe",
+                                 f"nwc-test-{srv.server_port}"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        try:
+            self.wait(lambda: self.co.flight["seq"] == len(live))
+            v = self.c.get("/api/flight").json["flight"]
+            self.assertEqual((v["phase"], v["flying"], v["live"]["fuel_kg"]), ("off", False, round(live[-1]["fuel"])))
+            self.post("/api/flight/cancel")
+        finally:
+            node.kill()
+            node.wait()
+            srv.shutdown()
+            srv.server_close()
 
     def test_recorder(self):
         from werkzeug.serving import make_server

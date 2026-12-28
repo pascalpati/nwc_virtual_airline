@@ -26,7 +26,7 @@ MAX_UPLOAD = 25_000_000
 TRAIL_NM = 5
 SILENT_S = 60              # no word from the recorder for this long in flight: connection lost
 IDLE_SILENT_S = 150        # it calls once a minute when nothing is released
-CONTACT: dict = {"at": 0.0, "sim": False, "title": ""}     # last word from the recorder
+CONTACT: dict = {"at": 0.0, "sim": False, "title": "", "flown": 0.0}     # last word from the recorder; "flown": last live sample
 
 
 def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbrief_legs) -> None:
@@ -98,16 +98,23 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
             fl = co().flight
             if not fl:
                 return error("no released flight")
-            airborne = fl["track"]["phase"] == "off" and time.time() - CONTACT["at"] < SILENT_S
-            if airborne:
+            if flying(fl) and not (request.get_json(silent=True) or {}).get("sure"):
                 return error("the flight is in the air")
-            if fl["track"]["phase"] in ("on", "in"):
+            on = fl["track"]["at"].get("on")      # back at the departure airport: nothing was delivered
+            if on and tracker.nm(*on, *fl["track"]["dep"]) > tracker.AIRPORT_NM:
                 return error("the flight has landed: file its report")
             co().cancel_flight()
             return jsonify(board())
 
+    def flying(fl: dict) -> bool:
+        """In the air right now: live samples keep coming. A connected recorder alone
+        doesn't mean that; it also calls while MSFS is closed or in its menu."""
+        return fl["track"]["phase"] == "off" and time.time() - CONTACT["flown"] < SILENT_S
+
     def trail(fl: dict, x: dict) -> None:
         """The flown track for the map, a point every few miles."""
+        if fl["track"]["phase"] == "interrupted" or tracker.in_menu(x):
+            return
         path = fl.setdefault("path", [])
         if fl["track"]["phase"] == "waiting":
             path.clear()
@@ -171,10 +178,13 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         tr, p = fl["track"], fl["plan"]
         x, rec = tr["last"], recorded(fl)
         v = {"id": fl["id"], "airframe": fl["airframe"], "code": fl["code"], "path": fl.get("path", []), "o": fl["o"], "d": fl["d"], "leg": fl["leg"], "plan": p, "phase": tr["phase"],
-             "label": tracker.label(tr), "final": fl["final"], "recorded": rec, "checks": checks(fl), "live": None,
+             "label": tracker.label(tr), "flying": flying(fl), "stopped": None, "final": fl["final"], "recorded": rec, "checks": checks(fl), "live": None,
              "start": {"block_hours": rec["block_hours"] or p["block_hours"],
                        "fuel_kg": rec["fuel_kg"] if rec["fuel_ok"] else p["fuel_kg"],
                        "payload_kg": carried(fl, rec), "diverted": rec["diverted"]}}
+        if x and tr["phase"] in ("out", "off", "on", "interrupted") and time.time() - CONTACT["flown"] >= SILENT_S:
+            v["stopped"] = {"at": fl.get("heard_at"), "in_air": not x["og"], "alt": round(x["alt"]), "fuel_kg": round(x["fuel"]),
+                            "nm": tracker.RESUME_NM, "ft": tracker.RESUME_FT, "fuel_tol_kg": round(tracker.resume_fuel(x))}
         if x:
             togo = tracker.nm(x["lat"], x["lon"], *tr["arr"])
             v["live"] = {"alt": round(x["alt"]), "gs": round(x["gs"]), "vs": round(x["vs"]), "fuel_kg": round(x["fuel"]),
@@ -203,7 +213,7 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
             by_hand = fl["track"]["phase"] != "in"
             if by_hand and not body.get("by_hand"):
                 return error("the flight isn't finished yet")
-            if by_hand and fl["track"]["phase"] == "off" and status()["state"] == "recording":
+            if by_hand and flying(fl):
                 return error("the flight is in the air")
             try:
                 val = {k: float(body.get(k, start[k])) for k in ("block_hours", "fuel_kg", "payload_kg")}
@@ -261,7 +271,7 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         if "chart" not in rep:                    # drawn once, when first looked at
             rep["chart"] = None
             try:
-                samples, frames = tracker.read_recording((folder(fid) / "recording.jsonl.gz").read_bytes())
+                samples, frames = on_clock(rep, (folder(fid) / "recording.jsonl.gz").read_bytes())
                 rep["chart"] = tracker.chart(samples, frames, rep["recorded"]["times"])
             except FileNotFoundError:
                 pass                              # filed by hand
@@ -286,6 +296,10 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
                 co().save()
         return jsonify(rep)
 
+    def on_clock(rep: dict, blob: bytes) -> tuple[list[dict], list[dict]]:
+        skips = rep["recorded"].get("skips")
+        return tuple(tracker.without_skips(rows, skips) for rows in tracker.read_recording(blob))
+
     def rate(fid: str, rep: dict) -> dict:
         """The pilot score. It changes neither money nor reputation yet."""
         with lock:
@@ -297,7 +311,7 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         try:
             samples, frames = [], []
             if rep["source"] == "ACARS":
-                samples, frames = tracker.read_recording((folder(fid) / "recording.jsonl.gz").read_bytes())
+                samples, frames = on_clock(rep, (folder(fid) / "recording.jsonl.gz").read_bytes())
             s = score.score(samples, frames, rep, spec, rep["code"], bool(PROFILES[rep["code"]].get("payload_checked")), seen)
         except Exception as ex:                   # a report must open even when its score fails
             print(f"ACARS: no score for {fid} ({type(ex).__name__}: {ex})")
@@ -351,7 +365,7 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         body = request.get_json(force=True)
         with lock:
             fl = co().flight
-            heard(True, body.get("title", ""))
+            heard(body.get("sim", True), body.get("title", ""))
             if not fl or body.get("flight") != fl["id"]:
                 return answer()
             try:
@@ -368,6 +382,11 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
                 return answer()
             samples = samples[max(0, fl["seq"]) - start:]
             changed = False
+            last = body["samples"][-1] if body["samples"] else None
+            if isinstance(last, dict) and samples and samples[-1] and not tracker.in_menu(samples[-1]):
+                w = last.get("w")                 # an old flight sent again isn't being flown now
+                fl["heard_at"] = w if isinstance(w, (int, float)) and math.isfinite(w) else time.time()
+                CONTACT["flown"] = min(time.time(), fl["heard_at"])
             for x in samples:
                 if x:
                     changed |= tracker.feed(fl["track"], x)
@@ -392,8 +411,10 @@ def register(app, co, lock, board, error, navigraph_auth, navigraph_lost, simbri
         try:                                      # outside the lock: it can take a few seconds
             samples, frames = tracker.read_recording(blob)
             tr = tracker.replay(samples, dep, arr)
+            samples, frames = (tracker.without_skips(rows, tr.get("skips")) for rows in (samples, frames))
             touch = tracker.landing(frames, tr["times"].get("on"))
-            path = tracker.thin_track([x for x in map(tracker.clean, samples) if x])
+            path = tracker.thin_track([x for x in map(tracker.clean, samples)
+                                       if x and not tracker.in_menu(x) and x["t"] >= tr["times"].get("out", 0)])
         except (ValueError, KeyError, TypeError) as ex:
             return error(f"the recording can't be used: {ex}")
         with lock:

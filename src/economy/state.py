@@ -343,6 +343,9 @@ class Company:
         if not self.flight:
             raise RuntimeError("no released flight")
         self.mission["flight"] = None
+        p = self.mission.get("plan")
+        if p and time.time() - p["made_at"] > self.e.p["acars"]["plan_max_age_hours"] * 3600:
+            self.mission["plan"] = None            # too old to release again: ask for a new one
         self.save()
 
     def file_flight(self, actual: dict) -> tuple[Result, bool]:

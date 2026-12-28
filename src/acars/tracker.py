@@ -24,6 +24,7 @@ BOUNCE_S = 10            # back on the ground within this: the same landing
 TREND_S = 60             # climb or descent is judged over this long, not on one reading
 PARKED_S = 300           # parked with the brake set but engines still reported on
 AIRPORT_NM = 6
+RESUME_NM, RESUME_FT = 50, 5000     # an interrupted flight continues this near to where it stopped
 MAX_RECORDING_BYTES = 80_000_000
 
 
@@ -60,22 +61,36 @@ def _unmark(s: dict, *names: str) -> None:
 
 def feed(s: dict, x: dict) -> bool:
     """Take one sample. True when the phase changed."""
-    if abs(x["lat"]) < 0.05 and abs(x["lon"]) < 0.05:
-        return False                             # the menu, not a flight
-    before, last = s["phase"], s["last"]
+    if in_menu(x):
+        s["away"] = s["last"] is not None        # what comes next is a newly loaded flight
+        return False
+    before, last, raw = s["phase"], s["last"], x
+    if s.get("skip_s"):
+        x = dict(x, t=x["t"] - s["skip_s"])
     if last and x["seg"] == last["seg"] and x["t"] < last["t"]:
         return False                             # out of order
-    if last and x["seg"] != last["seg"]:
-        _resumed(s, x)
-        last = s["last"]
+    if last and (x["seg"] != last["seg"] or s.get("away") or before == "interrupted"):
+        x = _resumed(s, x, raw)
+        s["away"] = False
+        if s["phase"] == "interrupted":
+            return before != "interrupted"       # "last" stays where the flight broke off
+    elif last and _closing(s, last, x):
+        return False
+    elif last and _reloaded(s, last, x):
+        _start_again(s)
+        x = raw
     elif last:
         _continuity(s, last, x)
     s["max_rate"] = max(s["max_rate"], x["rate"])
-    if s["phase"] != "interrupted":
-        _phase(s, x)
+    _phase(s, x)
     _trend(s, x)
     s["last"] = x
     return s["phase"] != before
+
+
+def in_menu(x: dict) -> bool:
+    """MSFS shows an aircraft at 0 N 0 E or 0 N 90 E in its menu and while loading."""
+    return abs(x["lat"]) < 0.05 and (abs(x["lon"]) < 0.05 or abs(x["lon"] - 90) < 0.05)
 
 
 def _trend(s: dict, x: dict) -> None:
@@ -97,13 +112,44 @@ def _trend(s: dict, x: dict) -> None:
     s["trend"] = {"t": x["t"], "alt": x["alt"], "mode": mode}
 
 
+def _jumped(a: dict, b: dict) -> bool:
+    far = 2 + 1.5 * max(a["gs"], b["gs"], 100) * (b["t"] - a["t"]) / 3600
+    return nm(a["lat"], a["lon"], b["lat"], b["lon"]) > far
+
+
+def _reloaded(s: dict, a: dict, b: dict) -> bool:
+    """The flight was restarted in the simulator without passing the menu: from one
+    sample to the next the aircraft stands at the departure airport."""
+    return (s["phase"] in ("out", "off") and b["og"] and b["gs"] < 1
+            and nm(b["lat"], b["lon"], *s["dep"]) <= AIRPORT_NM
+            and (_jumped(a, b) or (not a["og"] and a["agl"] > 1000)))
+
+
+def _closing(s: dict, a: dict, b: dict) -> bool:
+    """MSFS puts the fuel back to its default while it unloads an aircraft in the air
+    (2026-12-26: 9.4 t, then 81.3 t in the last sample). More fuel in the air only
+    counts once the next sample shows it too."""
+    odd, s["odd_fuel"] = s.get("odd_fuel"), None
+    if s["phase"] != "off" or b["og"] or b["fuel"] - a["fuel"] < 1000 or (odd and abs(b["fuel"] - odd) < 1000):
+        return False
+    s["odd_fuel"] = b["fuel"]
+    return True
+
+
+def _start_again(s: dict) -> None:
+    keep = {"dep": s["dep"], "arr": s["arr"]}
+    s.clear()
+    s.update(new_state(**keep))
+    _flag(s, "the flight was started again from the departure airport")
+
+
 def _continuity(s: dict, a: dict, b: dict) -> None:
     if s["phase"] in ("waiting", "in"):
         return
     dt = b["t"] - a["t"]
     if b["slew"]:
         _flag(s, "slew mode was used")
-    if nm(a["lat"], a["lon"], b["lat"], b["lon"]) > 2 + 1.5 * max(a["gs"], b["gs"], 100) * dt / 3600:
+    if _jumped(a, b):
         _flag(s, "the aircraft jumped to another position")
     df = b["fuel"] - a["fuel"]
     if df > 100:
@@ -114,24 +160,42 @@ def _continuity(s: dict, a: dict, b: dict) -> None:
         _flag(s, "fuel was removed during the flight")
 
 
-def _resumed(s: dict, x: dict) -> None:
-    """The simulator or the recorder came back after stopping."""
-    a = s["last"]
-    if s["phase"] in ("waiting", "in"):
-        return
+def _resumed(s: dict, x: dict, raw: dict) -> dict:
+    """The simulator or the recorder came back after stopping, or another flight was
+    loaded. While it doesn't fit, the phase is "interrupted" and every new sample is
+    tried again: MSFS often shows other places before the right flight is loaded.
+    Returns the sample on the flight's clock, without the time in between."""
+    a, phase = s["last"], s.get("held") or s["phase"]
+    if phase in ("waiting", "in"):
+        return x
     at_dep = nm(x["lat"], x["lon"], *s["dep"]) <= AIRPORT_NM
-    if x["og"] and at_dep and (s["phase"] != "out" or x["pb"]):    # started again from the gate
-        keep = {"dep": s["dep"], "arr": s["arr"]}
-        s.clear()
-        s.update(new_state(**keep))
-        _flag(s, "the flight was started again from the departure airport")
-        return
-    near = nm(a["lat"], a["lon"], x["lat"], x["lon"]) <= 50 and abs(a["alt"] - x["alt"]) <= 5000
-    if near and abs(a["fuel"] - x["fuel"]) <= max(1000, 0.1 * a["fuel"]) and a["og"] == x["og"]:
+    if x["og"] and at_dep and phase != "on" and (phase != "out" or x["pb"] or not x["eng"]):    # from the gate again
+        _start_again(s)
+        return raw
+    near = nm(a["lat"], a["lon"], x["lat"], x["lon"]) <= RESUME_NM and abs(a["alt"] - x["alt"]) <= RESUME_FT
+    if near and abs(a["fuel"] - x["fuel"]) <= resume_fuel(a) and a["og"] == x["og"]:
+        if s.get("held") or s.get("away"):       # time in the menu isn't flight time
+            gap = max(0.0, x["t"] - a["t"])
+            s.setdefault("skips", []).append([a["t"] + s.get("skip_s", 0), raw["t"]])
+            s["skip_s"] = s.get("skip_s", 0) + gap
+            x = dict(x, t=x["t"] - gap)
+        s["phase"], s["held"] = phase, None
         _flag(s, "the recording was interrupted and continued; the missing time isn't counted")
     else:
-        s["phase"] = "interrupted"
-        _flag(s, "the flight didn't continue from where it was interrupted")
+        s["phase"], s["held"] = "interrupted", phase
+    return x
+
+
+def resume_fuel(a: dict) -> float:
+    return max(1000, 0.1 * a["fuel"])
+
+
+def without_skips(rows: list[dict], skips: Optional[list]) -> list[dict]:
+    """Samples or frames on the flight's clock: what was recorded in the menu is left out."""
+    for a, b in reversed(skips or []):
+        rows = [r if r.get("t", 0) <= a else dict(r, t=r["t"] - (b - a))
+                for r in rows if not a < r.get("t", 0) < b]
+    return rows
 
 
 def _phase(s: dict, x: dict) -> None:
@@ -210,7 +274,9 @@ def summary(s: dict, airports: dict, planned: tuple[str, str]) -> dict:
     t, f = s["times"], s["fuel"]
     out = {"times": t, "bounces": s["bounces"], "touch_and_go": s["touch_and_go"], "max_rate": s["max_rate"],
            "flags": list(s["flags"]), "block_hours": None, "air_hours": None, "fuel_kg": None,
-           "zfw_kg": None, "landed_at": None, "diverted": False}
+           "zfw_kg": None, "landed_at": None, "diverted": False, "skips": s.get("skips", [])}
+    if s["phase"] == "interrupted":
+        out["flags"].append("the flight didn't continue from where it was interrupted")
     if "in" in t and "out" in t:
         out["block_hours"] = round((t["in"] - t["out"]) / 3600, 3)
         out["fuel_kg"] = round(f["out"] - f["in"] + s["added_kg"] - s["removed_kg"])
