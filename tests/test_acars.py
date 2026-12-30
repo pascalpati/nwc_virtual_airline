@@ -988,6 +988,51 @@ class Splitting(unittest.TestCase):
         self.assertEqual(payload_limit(spec, 100, ldw_limit_kg=55000)[1], "airport_landing")
         self.assertLess(payload_limit(spec, 3500)[0], 20096)
 
+    def offer_volume(self, *jobs):
+        self.offer(*[(t, kg, usd, x) for t, kg, _, usd, x in jobs])
+        for j, (_, _, m3, _, _) in zip(self.market(), jobs):
+            j["volume_m3"] = m3
+
+    def test_light_cargo_fills_the_hold_first(self):
+        from src.economy.dispatch import custom_mission
+        from src.economy.engine import volume
+        self.offer_volume(("ecommerce", 20000, 200, 40000, 1))         # 100 kg/m³ in a 185 m³ hold
+        m, d, err = custom_mission(self.e, self.af.name, ["LIRF"])
+        leg, x = m.legs[0], d["legs"][0]
+        self.assertEqual(err, "")
+        self.assertAlmostEqual(leg.payload_kg, 18500, delta=5)
+        self.assertLessEqual(volume(leg.jobs), 185.01)
+        self.assertEqual((x["volume_m3"], x["hold_m3"], x["note_kind"]), (185, 185, "hold"))
+        self.assertIn("1.5 t left behind: the hold is full (185 of 185 m³)", x["note"])
+
+    def test_dense_and_light_cargo_are_mixed(self):
+        """Parcels alone fill the hold, parts alone reach the weight limit; together they use both."""
+        self.offer_volume(("ecommerce", 18000, 180, 36000, 1), ("automotive_parts", 18000, 36, 27000, 1))
+        leg = self.fill()
+        self.assertEqual({j["cargo_type"] for j in leg.jobs}, {"ecommerce", "automotive_parts"})
+        self.assertGreater(leg.payload_kg, 19900)
+        self.assertGreater(leg.revenue, 38500)                       # more than either could earn alone
+
+    def test_bulky_whole_shipment_stays_behind(self):
+        self.offer_volume(("outsize_heavy", 15000, 190, 90000, 1))
+        self.assertEqual(self.fill().payload_kg, 0)
+
+    def test_no_flight_exceeds_either_limit(self):
+        from src.economy.engine import Economy, volume
+        full = 0
+        for seed in range(3):
+            e = Economy(self.e.p, self.e.w, seed)
+            for _ in range(25):
+                e.start_day()
+                for o, d in list(e.jobs):
+                    for code in ("B772F", "MD11F", "B738F", "RJ1HQT"):
+                        if e.w.allowed(code, o, d):
+                            leg, cap = e.fill_leg(code, o, d), e.w.capacity(code, o, d, e.today)[0]
+                            self.assertLessEqual(leg.payload_kg, cap + 0.01)
+                            self.assertLessEqual(volume(leg.jobs), e.w.hold(code) + 0.01)
+                            full += volume(leg.jobs) > 0.98 * e.w.hold(code) and leg.payload_kg < 0.95 * cap
+        self.assertGreater(full, 20)                                  # the hold often fills first
+
     def test_same_route_twice_in_one_trip(self):
         from src.economy.dispatch import custom_mission
         self.offer(("general_freight", 15000, 30000, 1), ("general_freight", 12000, 13000, 1))

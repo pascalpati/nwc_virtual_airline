@@ -137,6 +137,10 @@ class World:
                                               datetime(when.year, when.month, 15))
         return self._cap[key]
 
+    def hold(self, code: str) -> float:
+        """Usable hold volume of this type, m³."""
+        return float(self.spec_by_code[code].get("max_cargo_volume_m3") or math.inf)
+
     def leg_static(self, code: str, o: str, d: str) -> dict:
         """Block hours, fuel kg-price base and payload-independent fees."""
         key = (code, o, d)
@@ -160,25 +164,32 @@ class World:
 
 # ── Company state and day loop ────────────────────────────────────────────────
 
-def _best_whole(jobs: list[dict], cap: float) -> list[dict]:
-    """The jobs that pay most together without exceeding cap kg, none of them split."""
-    jobs = [j for j in jobs if j["weight_kg"] <= cap]
+def volume(jobs: list[dict]) -> float:
+    """m³ the jobs take in the hold."""
+    return sum(j.get("volume_m3") or 0.0 for j in jobs)
+
+
+def _best_whole(jobs: list[dict], cap: float, hold: float = math.inf) -> list[dict]:
+    """The jobs that pay most together without exceeding cap kg or hold m³, none of them split."""
+    jobs = [j for j in jobs if j["weight_kg"] <= cap and volume([j]) <= hold]
     if len(jobs) <= 12:
         best, best_rev = [], 0.0
         for mask in range(1, 1 << len(jobs)):
-            w = rev = 0.0
+            w = v = rev = 0.0
             for i, j in enumerate(jobs):
                 if mask >> i & 1:
                     w += j["weight_kg"]
+                    v += j.get("volume_m3") or 0.0
                     rev += j["revenue_usd"]
-            if w <= cap and rev > best_rev:
+            if w <= cap and v <= hold and rev > best_rev:
                 best, best_rev = [j for i, j in enumerate(jobs) if mask >> i & 1], rev
         return best
-    out, w = [], 0.0
+    out, w, v = [], 0.0, 0.0
     for j in sorted(jobs, key=lambda j: j["revenue_usd"] / max(j["weight_kg"], 1), reverse=True):
-        if w + j["weight_kg"] <= cap:
+        if w + j["weight_kg"] <= cap and v + volume([j]) <= hold:
             out.append(j)
             w += j["weight_kg"]
+            v += volume([j])
     return out
 
 
@@ -238,40 +249,59 @@ def return_job(market: list[dict], job: dict) -> None:
     j["expire_day"] = max(j["expire_day"], job["expire_day"])
 
 
-def _best_load(jobs: list[dict], cap: float, split: Optional[dict] = None) -> list[dict]:
-    """The load that pays most within cap kg. split: economy.json market.split
+def _best_load(jobs: list[dict], cap: float, split: Optional[dict] = None, hold: float = math.inf) -> list[dict]:
+    """The load that pays most within cap kg and hold m³, whichever fills first,
+    cutting shipments into pieces where that helps. split: economy.json market.split
     (None: shipments travel whole)."""
-    if sum(j["weight_kg"] for j in jobs) <= cap:
+    if cap <= 0:
+        return []
+    tight = volume(jobs) > hold                      # the hold may fill before the weight limit
+    if not tight and sum(j["weight_kg"] for j in jobs) <= cap:
         return list(jobs)
-    best = _best_whole(jobs, cap)
+    best = _best_whole(jobs, cap, hold)
     if not split:
         return best
     best_rev = sum(j["revenue_usd"] for j in best)
     least = split["min_piece_kg"]
-    rate = lambda j: j["revenue_usd"] / max(j["weight_kg"], 1)
+
+    def rate(j: dict, mix: float) -> float:
+        """Pay per share of the aircraft used: by weight (mix 0), volume (1) or in between."""
+        return j["revenue_usd"] / max((1 - mix) * j["weight_kg"] / cap + mix * volume([j]) / hold, 1e-9)
+
+    # Dense cargo leaves space and light cargo leaves weight, so when space is short
+    # several orders are tried, from best pay per kg to best pay per m³.
+    mixes = (0.0, 0.25, 0.5, 0.75, 1.0) if tight else (0.0,)
     can_split = [j for j in jobs if j["cargo_type"] not in split["whole_types"]]
     # outsize and rush loads are tried whole, in every combination; the rest of
     # the room is filled best rate first, cutting shipments where needed
-    whole = sorted((j for j in jobs if j["weight_kg"] <= cap and (is_rush(j) or j["cargo_type"] in split["whole_types"])),
-                   key=rate, reverse=True)[:8]
+    whole = sorted((j for j in jobs if j["weight_kg"] <= cap and volume([j]) <= hold
+                    and (is_rush(j) or j["cargo_type"] in split["whole_types"])),
+                   key=lambda j: rate(j, mixes[len(mixes) // 2]), reverse=True)[:8]
+    normal = [(split_job(j, j["weight_kg"])[0] if is_rush(j) else j, j) for j in can_split]
+    orders = [sorted(normal, key=lambda t: rate(t[0], mix), reverse=True) for mix in mixes]
     for mask in range(1 << len(whole)):
-        load = [j for i, j in enumerate(whole) if mask >> i & 1]
-        room = cap - sum(j["weight_kg"] for j in load)
-        if room < 0:
+        chosen = [j for i, j in enumerate(whole) if mask >> i & 1]
+        kg_free, m3_free = cap - sum(j["weight_kg"] for j in chosen), hold - volume(chosen)
+        if kg_free < 0 or m3_free < 0:
             continue
-        rest = [(split_job(j, j["weight_kg"])[0] if is_rush(j) else j, j) for j in can_split if not any(j is x for x in load)]
-        for normal, j in sorted(rest, key=lambda t: rate(t[0]), reverse=True):
-            if j["weight_kg"] <= room:
-                load.append(j)
-                room -= j["weight_kg"]
-                continue
-            kg = math.floor(min(room, j["weight_kg"] - least))   # no crumbs, on board or left behind
-            if kg >= least:
-                load.append(split_job(j, kg)[0])
-                room -= kg
-        rev = sum(j["revenue_usd"] for j in load)
-        if rev > best_rev + 0.01:
-            best, best_rev = load, rev
+        for order in orders:
+            load, room, space = list(chosen), kg_free, m3_free
+            for piece, j in order:
+                if any(j is x for x in chosen):
+                    continue
+                v = volume([j])
+                if j["weight_kg"] > room or v > space:
+                    fits = min(room, (space - 0.01) * j["weight_kg"] / v if v else room)    # 0.01: volumes are rounded
+                    kg = math.floor(min(fits, j["weight_kg"] - least))   # no crumbs, on board or left behind
+                    if kg < least:
+                        continue
+                    piece = split_job(j, kg)[0]
+                load.append(piece)
+                room -= piece["weight_kg"]
+                space -= volume([piece])
+            rev = sum(j["revenue_usd"] for j in load)
+            if rev > best_rev + 0.01:
+                best, best_rev = load, rev
     return best
 
 
@@ -498,12 +528,12 @@ class Economy:
         return [a for a in self.airframes if a.available_day <= self.day]
 
     def fill_leg(self, code: str, o: str, d: str, taken=()) -> Leg:
-        """Load the cargo that pays most within the capacity. taken: jobs already
+        """Load the cargo that pays most within the weight and volume limits. taken: jobs already
         loaded on earlier legs of the same mission."""
         cap, _ = self.w.capacity(code, o, d, self.today)
         leg = Leg(o, d)
         jobs = remove_jobs(self.jobs.get((o, d), []), taken)
-        for j in _best_load(jobs, cap, self.p["market"].get("split")):
+        for j in _best_load(jobs, cap, self.p["market"].get("split"), self.w.hold(code)):
             leg.jobs.append(j)
             leg.payload_kg += j["weight_kg"]
             leg.revenue += j["revenue_usd"]

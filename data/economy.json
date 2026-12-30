@@ -13,22 +13,22 @@
     "bankruptcy_rule": "cash below minus the credit line at the start of a day, or no affordable hire with cash below zero"
   },
   "hire": {
-    "note": "Ad-hoc ACMI hire (aircraft, crew, maintenance, insurance) from the partner pool, paid up front for each session. Rates are short-notice ad-hoc prices: the operator's own costs (crew + maintenance + lease per block hour, src/tools/operating_costs.py) x ~1.4-1.8, highest for widebodies; the 737 is ~1.1 since 2026-12-28 so that more of its small loads pay (was 4500). Positioning (ferry) hours are billed at the same rate. NWC pays fuel, landing, handling and air-traffic charges itself. Tuned with visualisation/economy_sim.py.",
+    "note": "Ad-hoc ACMI hire (aircraft, crew, maintenance, insurance) from the partner pool, paid up front for each session. Rates since 2026-12-30: 777F and 737 at the bottom of a broker's 2026 range ($20,000-30,000 and $5,000-9,000), MD-11F and RJ100 estimated in proportion (docs/realism_report.md); raised together with the cargo rates and the fall in fuel prices. Positioning (ferry) hours are billed at the same rate. NWC pays fuel, landing, handling and air-traffic charges itself. Tuned with visualisation/economy_sim.py.",
     "types": {
       "B772F": {
-        "usd_per_bh": 13500,
+        "usd_per_bh": 20000,
         "min_bh": 4.0
       },
       "MD11F": {
-        "usd_per_bh": 9700,
+        "usd_per_bh": 14000,
         "min_bh": 3.0
       },
       "B738F": {
-        "usd_per_bh": 3600,
+        "usd_per_bh": 5000,
         "min_bh": 1.5
       },
       "RJ1HQT": {
-        "usd_per_bh": 3100,
+        "usd_per_bh": 4000,
         "min_bh": 1.5
       }
     },

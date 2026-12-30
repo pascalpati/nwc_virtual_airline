@@ -53,7 +53,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.2,
+      "fuel_price_usd_per_kg": 1.029,
       "landing_fee_usd_per_tonne_mtow": 15.0,
       "airport_id": 1,
       "handling_rate_usd_per_kg": 0.14
@@ -106,7 +106,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.4,
+      "fuel_price_usd_per_kg": 1.02,
       "landing_fee_usd_per_tonne_mtow": 13.5,
       "airport_id": 2,
       "handling_rate_usd_per_kg": 0.13
@@ -160,7 +160,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "UPS European hub",
-      "fuel_price_usd_per_kg": 1.4,
+      "fuel_price_usd_per_kg": 1.02,
       "landing_fee_usd_per_tonne_mtow": 13.0,
       "airport_id": 3,
       "handling_rate_usd_per_kg": 0.15
@@ -215,7 +215,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Major DHL hub",
-      "fuel_price_usd_per_kg": 1.38,
+      "fuel_price_usd_per_kg": 1.005,
       "landing_fee_usd_per_tonne_mtow": 11.5,
       "airport_id": 4,
       "handling_rate_usd_per_kg": 0.16
@@ -267,7 +267,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.42,
+      "fuel_price_usd_per_kg": 1.035,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 5,
       "handling_rate_usd_per_kg": 0.11
@@ -321,7 +321,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "NWC Primary Hub",
-      "fuel_price_usd_per_kg": 1.42,
+      "fuel_price_usd_per_kg": 1.035,
       "landing_fee_usd_per_tonne_mtow": 12.5,
       "airport_id": 6,
       "handling_rate_usd_per_kg": 0.14
@@ -373,7 +373,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.42,
+      "fuel_price_usd_per_kg": 1.035,
       "landing_fee_usd_per_tonne_mtow": 12.0,
       "airport_id": 7,
       "handling_rate_usd_per_kg": 0.11
@@ -425,7 +425,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.43,
+      "fuel_price_usd_per_kg": 1.042,
       "landing_fee_usd_per_tonne_mtow": 13.0,
       "airport_id": 8,
       "handling_rate_usd_per_kg": 0.11
@@ -479,7 +479,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "US pre-clearance facility",
-      "fuel_price_usd_per_kg": 1.323,
+      "fuel_price_usd_per_kg": 0.964,
       "landing_fee_usd_per_tonne_mtow": 10.5,
       "airport_id": 9,
       "handling_rate_usd_per_kg": 0.13
@@ -532,7 +532,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "US pre-clearance facility",
-      "fuel_price_usd_per_kg": 1.296,
+      "fuel_price_usd_per_kg": 0.944,
       "landing_fee_usd_per_tonne_mtow": 9.5,
       "airport_id": 10,
       "handling_rate_usd_per_kg": 0.11
@@ -586,7 +586,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.5,
+      "fuel_price_usd_per_kg": 1.093,
       "landing_fee_usd_per_tonne_mtow": 16.0,
       "airport_id": 11,
       "handling_rate_usd_per_kg": 0.17
@@ -639,7 +639,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Faroe Islands; seafood exports. Fresh salmon is ~45% of Faroese exports; Bakkafrost/FarCargo fly it by 757F. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.6,
+      "fuel_price_usd_per_kg": 1.166,
       "landing_fee_usd_per_tonne_mtow": 12.0,
       "airport_id": 46,
       "handling_rate_usd_per_kg": 0.12
@@ -693,7 +693,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Schengen area, non-EU Norway's seafood air-export gateway (record flown seafood 2023-24, Avinor); cold-chain seafood centre on site.",
-      "fuel_price_usd_per_kg": 1.55,
+      "fuel_price_usd_per_kg": 1.129,
       "landing_fee_usd_per_tonne_mtow": 20.0,
       "airport_id": 12,
       "handling_rate_usd_per_kg": 0.18
@@ -746,7 +746,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.3,
+      "fuel_price_usd_per_kg": 0.947,
       "landing_fee_usd_per_tonne_mtow": 9.0,
       "airport_id": 13,
       "handling_rate_usd_per_kg": 0.09
@@ -799,7 +799,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.48,
+      "fuel_price_usd_per_kg": 1.078,
       "landing_fee_usd_per_tonne_mtow": 17.0,
       "airport_id": 14,
       "handling_rate_usd_per_kg": 0.16
@@ -852,7 +852,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Perishables export (fruit, wine). Cargo 75,000 t in 2024 (ACSA via IOL). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.35,
+      "fuel_price_usd_per_kg": 1.07,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 47,
       "handling_rate_usd_per_kg": 0.11
@@ -907,7 +907,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Southern Africa cargo gateway. Tonnage not verified (no ACSA annual figure found). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.3,
+      "fuel_price_usd_per_kg": 1.03,
       "landing_fee_usd_per_tonne_mtow": 12.0,
       "airport_id": 48,
       "handling_rate_usd_per_kg": 0.13
@@ -961,7 +961,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Ethiopian Cargo hub; high-elevation airport. Ethiopian Cargo hub; tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.3,
+      "fuel_price_usd_per_kg": 1.03,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 49,
       "handling_rate_usd_per_kg": 0.1
@@ -1014,7 +1014,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "East African cargo hub, mainly flower, fruit and vegetable exports. Cargo 364,822 t in 2024 (Kenya Economic Survey 2025). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-24 on the user's request, not in the Newsky export.",
-      "fuel_price_usd_per_kg": 1.25,
+      "fuel_price_usd_per_kg": 0.99,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 70,
       "handling_rate_usd_per_kg": 0.11
@@ -1067,7 +1067,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.18,
+      "fuel_price_usd_per_kg": 1.011,
       "landing_fee_usd_per_tonne_mtow": 14.0,
       "airport_id": 15,
       "handling_rate_usd_per_kg": 0.15
@@ -1121,7 +1121,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.08,
+      "fuel_price_usd_per_kg": 0.926,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 16,
       "handling_rate_usd_per_kg": 0.13
@@ -1176,7 +1176,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.18,
+      "fuel_price_usd_per_kg": 1.011,
       "landing_fee_usd_per_tonne_mtow": 18.0,
       "airport_id": 17,
       "handling_rate_usd_per_kg": 0.19
@@ -1228,7 +1228,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.1,
+      "fuel_price_usd_per_kg": 0.943,
       "landing_fee_usd_per_tonne_mtow": 8.0,
       "airport_id": 18,
       "handling_rate_usd_per_kg": 0.12
@@ -1284,7 +1284,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.12,
+      "fuel_price_usd_per_kg": 0.96,
       "landing_fee_usd_per_tonne_mtow": 14.0,
       "airport_id": 19,
       "handling_rate_usd_per_kg": 0.17
@@ -1337,7 +1337,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.08,
+      "fuel_price_usd_per_kg": 0.926,
       "landing_fee_usd_per_tonne_mtow": 9.0,
       "airport_id": 20,
       "handling_rate_usd_per_kg": 0.13
@@ -1393,7 +1393,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Major US cargo gateway. >1.9M t in 2023 (City of Chicago); 2024 figure estimated with growth. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.1,
+      "fuel_price_usd_per_kg": 0.943,
       "landing_fee_usd_per_tonne_mtow": 20.0,
       "airport_id": 50,
       "handling_rate_usd_per_kg": 0.17
@@ -1447,7 +1447,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.15,
+      "fuel_price_usd_per_kg": 0.986,
       "landing_fee_usd_per_tonne_mtow": 14.0,
       "airport_id": 21,
       "handling_rate_usd_per_kg": 0.16
@@ -1500,7 +1500,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "~9k t/yr; all Croatian airports together moved 10,980 t in 2024 (DZS). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.4,
+      "fuel_price_usd_per_kg": 1.02,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 51,
       "handling_rate_usd_per_kg": 0.1
@@ -1553,7 +1553,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Cargo 1,421,640 kg in 2024 (Aena). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.38,
+      "fuel_price_usd_per_kg": 1.005,
       "landing_fee_usd_per_tonne_mtow": 10.5,
       "airport_id": 52,
       "handling_rate_usd_per_kg": 0.1
@@ -1606,7 +1606,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Cargo 54 t in 2024 (Aena). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.4,
+      "fuel_price_usd_per_kg": 1.02,
       "landing_fee_usd_per_tonne_mtow": 9.5,
       "airport_id": 53,
       "handling_rate_usd_per_kg": 0.09
@@ -1660,7 +1660,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "~54-59k t/yr (Lyon airport, routesonline). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.4,
+      "fuel_price_usd_per_kg": 1.02,
       "landing_fee_usd_per_tonne_mtow": 12.0,
       "airport_id": 54,
       "handling_rate_usd_per_kg": 0.12
@@ -1713,7 +1713,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.42,
+      "fuel_price_usd_per_kg": 1.035,
       "landing_fee_usd_per_tonne_mtow": 13.0,
       "airport_id": 55,
       "handling_rate_usd_per_kg": 0.12
@@ -1766,7 +1766,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.35,
+      "fuel_price_usd_per_kg": 0.984,
       "landing_fee_usd_per_tonne_mtow": 11.5,
       "airport_id": 23,
       "handling_rate_usd_per_kg": 0.1
@@ -1819,7 +1819,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Greek island feeder. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.45,
+      "fuel_price_usd_per_kg": 1.056,
       "landing_fee_usd_per_tonne_mtow": 8.0,
       "airport_id": 56,
       "handling_rate_usd_per_kg": 0.08
@@ -1872,7 +1872,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Greek island feeder. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.42,
+      "fuel_price_usd_per_kg": 1.035,
       "landing_fee_usd_per_tonne_mtow": 9.0,
       "airport_id": 57,
       "handling_rate_usd_per_kg": 0.08
@@ -1925,7 +1925,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Greek island feeder. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.48,
+      "fuel_price_usd_per_kg": 1.078,
       "landing_fee_usd_per_tonne_mtow": 8.0,
       "airport_id": 58,
       "handling_rate_usd_per_kg": 0.08
@@ -1978,7 +1978,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Greek island feeder. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.42,
+      "fuel_price_usd_per_kg": 1.035,
       "landing_fee_usd_per_tonne_mtow": 9.0,
       "airport_id": 59,
       "handling_rate_usd_per_kg": 0.08
@@ -2030,7 +2030,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Greek island feeder; short runway. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.5,
+      "fuel_price_usd_per_kg": 1.093,
       "landing_fee_usd_per_tonne_mtow": 8.0,
       "airport_id": 60,
       "handling_rate_usd_per_kg": 0.07
@@ -2083,7 +2083,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Greek island feeder. Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.48,
+      "fuel_price_usd_per_kg": 1.078,
       "landing_fee_usd_per_tonne_mtow": 8.0,
       "airport_id": 61,
       "handling_rate_usd_per_kg": 0.08
@@ -2135,7 +2135,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.38,
+      "fuel_price_usd_per_kg": 1.005,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 24,
       "handling_rate_usd_per_kg": 0.1
@@ -2189,7 +2189,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.38,
+      "fuel_price_usd_per_kg": 1.005,
       "landing_fee_usd_per_tonne_mtow": 13.0,
       "airport_id": 25,
       "handling_rate_usd_per_kg": 0.12
@@ -2243,7 +2243,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Tonnage not verified. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.38,
+      "fuel_price_usd_per_kg": 1.005,
       "landing_fee_usd_per_tonne_mtow": 10.5,
       "airport_id": 62,
       "handling_rate_usd_per_kg": 0.1
@@ -2295,7 +2295,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.38,
+      "fuel_price_usd_per_kg": 1.005,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 27,
       "handling_rate_usd_per_kg": 0.1
@@ -2348,7 +2348,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "~10k t/yr, from DHMI H1 2024 (4,524 t). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.1,
+      "fuel_price_usd_per_kg": 0.801,
       "landing_fee_usd_per_tonne_mtow": 8.5,
       "airport_id": 63,
       "handling_rate_usd_per_kg": 0.08
@@ -2400,7 +2400,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.0665,
+      "fuel_price_usd_per_kg": 0.777,
       "landing_fee_usd_per_tonne_mtow": 8.5,
       "airport_id": 28,
       "handling_rate_usd_per_kg": 0.08
@@ -2453,7 +2453,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.25,
+      "fuel_price_usd_per_kg": 0.911,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 29,
       "handling_rate_usd_per_kg": 0.09
@@ -2507,7 +2507,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "NZ international gateway; RJ100 hub â€” serves NZAAâ†”NZWN",
-      "fuel_price_usd_per_kg": 1.485,
+      "fuel_price_usd_per_kg": 0.993,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 30,
       "handling_rate_usd_per_kg": 0.12
@@ -2561,7 +2561,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "NZ South Island gateway; Antarctic gateway; RJ100 hub â€” serves NZWNâ†”NZCH and NZCHâ†”NZQN; Kodiak 100 feeder base for NZMF/NZMI/NZTL/NZWS",
-      "fuel_price_usd_per_kg": 1.512,
+      "fuel_price_usd_per_kg": 1.011,
       "landing_fee_usd_per_tonne_mtow": 9.0,
       "airport_id": 31,
       "handling_rate_usd_per_kg": 0.11
@@ -2614,7 +2614,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "NZ South Island hub; RJ100 terminus â€” NZCHâ†”NZQN; Kodiak 100 feeder base for NZMF/NZMI/NZTL/NZWS",
-      "fuel_price_usd_per_kg": 1.539,
+      "fuel_price_usd_per_kg": 1.029,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 35,
       "handling_rate_usd_per_kg": 0.1
@@ -2667,7 +2667,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "NZ Cook Strait hub; RJ100 hub â€” serves NZAAâ†”NZWN and NZWNâ†”NZCH; C208F feeder base for NZWR/NZRO/NZGS",
-      "fuel_price_usd_per_kg": 1.4985,
+      "fuel_price_usd_per_kg": 1.002,
       "landing_fee_usd_per_tonne_mtow": 9.5,
       "airport_id": 38,
       "handling_rate_usd_per_kg": 0.11
@@ -2724,7 +2724,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Major Middle East transshipment hub. Cargo 2.2M t in 2024 (Dubai Airports). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 0.95,
+      "fuel_price_usd_per_kg": 0.865,
       "landing_fee_usd_per_tonne_mtow": 14.0,
       "airport_id": 64,
       "handling_rate_usd_per_kg": 0.14
@@ -2779,7 +2779,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.3,
+      "fuel_price_usd_per_kg": 1.108,
       "landing_fee_usd_per_tonne_mtow": 20.0,
       "airport_id": 41,
       "handling_rate_usd_per_kg": 0.16
@@ -2831,7 +2831,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Flower export hub; high-elevation airport. Cargo 363,553 t in 2024 (Quiport); flowers dominate exports. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.25,
+      "fuel_price_usd_per_kg": 1.07,
       "landing_fee_usd_per_tonne_mtow": 10.0,
       "airport_id": 65,
       "handling_rate_usd_per_kg": 0.1
@@ -2885,7 +2885,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Largest cargo airport in Latin America; high-elevation. Cargo 809,029 t in 2024 (El Dorado/OPAIN). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.2,
+      "fuel_price_usd_per_kg": 1.027,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 66,
       "handling_rate_usd_per_kg": 0.11
@@ -2937,7 +2937,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Very high elevation (13,325 ft) limits takeoff weight. Bolivia flew ~18.7k t of air freight in 2024 (ICAO), ~98% in passenger bellies, mostly via Santa Cruz; La Paz share estimated at ~3k t. 4,060 m elevation limits take-off weights. Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.3,
+      "fuel_price_usd_per_kg": 1.113,
       "landing_fee_usd_per_tonne_mtow": 9.0,
       "airport_id": 67,
       "handling_rate_usd_per_kg": 0.09
@@ -2994,7 +2994,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "World's busiest cargo airport; major Asia-Pacific transhipment hub",
-      "fuel_price_usd_per_kg": 1.1,
+      "fuel_price_usd_per_kg": 0.937,
       "landing_fee_usd_per_tonne_mtow": 22.0,
       "airport_id": 42,
       "handling_rate_usd_per_kg": 0.17
@@ -3049,7 +3049,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.2,
+      "fuel_price_usd_per_kg": 1.023,
       "landing_fee_usd_per_tonne_mtow": 11.0,
       "airport_id": 43,
       "handling_rate_usd_per_kg": 0.1
@@ -3105,7 +3105,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Major Southeast Asia cargo hub. Cargo 1.99M t in 2024 (Changi Airport Group). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.15,
+      "fuel_price_usd_per_kg": 0.98,
       "landing_fee_usd_per_tonne_mtow": 16.0,
       "airport_id": 68,
       "handling_rate_usd_per_kg": 0.15
@@ -3159,7 +3159,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "~120k t/yr, from BITRE monthly international freight (~9-11k t/month). Demand index from the file-wide tonnes fit. Fuel, landing and handling rates are estimates benchmarked against comparable airports in this file. Added 2026-12-18 from Newsky schedule export.",
-      "fuel_price_usd_per_kg": 1.55,
+      "fuel_price_usd_per_kg": 1.036,
       "landing_fee_usd_per_tonne_mtow": 12.0,
       "airport_id": 69,
       "handling_rate_usd_per_kg": 0.13
@@ -3214,7 +3214,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": "Australia's busiest airport; primary gateway for Asia-Pacific cargo",
-      "fuel_price_usd_per_kg": 1.593,
+      "fuel_price_usd_per_kg": 1.065,
       "landing_fee_usd_per_tonne_mtow": 13.0,
       "airport_id": 44,
       "handling_rate_usd_per_kg": 0.14
@@ -3270,7 +3270,7 @@
       "slots": null,
       "ground_handler": null,
       "notes": null,
-      "fuel_price_usd_per_kg": 1.15,
+      "fuel_price_usd_per_kg": 0.98,
       "landing_fee_usd_per_tonne_mtow": 12.0,
       "airport_id": 45,
       "handling_rate_usd_per_kg": 0.12

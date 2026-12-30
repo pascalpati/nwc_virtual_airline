@@ -64,7 +64,7 @@ Poland and Spain, and the RJ100 at Athens for the Greek mail.
 
 **Customers.**
 - **Forwarders** book consolidated loads per kilo. These are the cargo
-  jobs. They pay 14 company days after delivery.
+  jobs. They pay 3 company days after delivery.
 - **Charter customers** call when they need a whole aircraft:
   - The **Bolivian Ministry of Health** charters a 737 for its Andean
     medical airlift. Regular carriers won't operate at La Paz, where
@@ -156,15 +156,14 @@ Then you fly:
 
 | Type | $ per block hour | Minimum billed | NWC's own cost per block hour, for reference |
 |---|---|---|---|
-| B772F | 13,500 | 4.0 h | ~7,600 |
-| MD11F | 9,700 | 3.0 h | ~5,300 |
-| B738F | 3,600 (4,500 until 2026-12-28) | 1.5 h | ~3,300 |
-| RJ1HQT | 3,100 | 1.5 h | ~2,000 |
+| B772F | 20,000 | 4.0 h | ~7,600 |
+| MD11F | 14,000 | 3.0 h | ~5,300 |
+| B738F | 5,000 | 1.5 h | ~3,300 |
+| RJ1HQT | 4,000 | 1.5 h | ~2,000 |
 
-Short-notice ad-hoc hire costs 1.4–1.8 times the operator's own costs, except
-the 737 at about 1.1 times: lowered so that more of its small loads pay. The
-markup is highest for widebodies, where the operator carries the most
-capital.
+Set on 2026-12-30 (were 13,500 / 9,700 / 3,600 / 3,100). The 777F and 737 are
+at the bottom of a broker's 2026 range; the MD-11F and RJ100 are estimates in
+proportion. See "Prices from one date" in section 3.3.
 
 **Company finance:** starting capital $1.0M, a $0.5M credit line at 12%,
 and customers paying in 3 company days. Because hire and fuel are paid up
@@ -174,8 +173,8 @@ as in real airlines.
 
 ### 3.3 Market
 
-- **NWC sees only part of the market:** 12% of the network's cargo at
-  reputation 50, plus 0.3 points per reputation point above 50 (or less
+- **NWC sees only part of the market:** 15% of the network's cargo at
+  reputation 50 on normal difficulty (easy 20%, hard 12%), plus 0.3 points per reputation point above 50 (or less
   below it).
 - **Rate index:** a mean-reverting random walk around 1.0 (±3% a day). All
   per-kg revenue is multiplied by it.
@@ -183,7 +182,19 @@ as in real airlines.
   - **Boom scenario:** mean 1.2, like 2021.
 - **Fuel index:** a mean-reverting random walk around 1.0 (±2% a day),
   multiplying the airport fuel prices.
-- **The existing cargo model stays as it is:** per-kg yields (directional
+- **Prices from one date** (2026-12-30): fuel, cargo rates and hire were from
+  different years and now all reflect late 2026 (`docs/realism_report.md`).
+  - **Fuel** (`fuel_price_usd_per_kg` in `data/airports.json`): scaled by
+    region to IATA's prices of 18 December, keeping the differences between
+    airports. Typical $/kg: Europe 1.40 → 1.02, North America 1.12 → 0.96,
+    Middle East 0.95 → 0.87, Africa 1.30 → 1.03, South America 1.25 → 1.07.
+    Asia 1.15 → 0.98 and Oceania 1.53 → 1.02 are estimates.
+  - **Cargo rates** (`src/tools/flight_calculator.py`): Asia to North America
+    +24%, Asia to Europe +20%, transatlantic +10%, from October 2026 spot
+    rates; into Asia +10% and every other lane +15% are estimates.
+  - Change the three together: fuel and rates alone make the game too easy,
+    hire alone makes widebodies lose money.
+- **The rest of the cargo model stays as it is:** per-kg yields (directional
   rates, cargo-type premiums, seasons, demand), payload-range and airport
   weight limits.
 
@@ -345,6 +356,22 @@ no overhead, customers pay after 3 days, $25,000 cash reserve):
 | boom | casual | 0/20 | +$5.61M | +30.0% |
 | boom | planner | 0/20 | +$7.25M | +32.6% |
 
+**Results since 2026-12-30** (hold volume limit, prices from one date, cargo by
+airport size; same method, no bankruptcies in any case):
+
+| Player | Normal | Slump | Boom |
+|---|---|---|---|
+| smart | +$8.97M, 27.1% | 20.4% | 34.4% |
+| planner | +$6.92M, 29.6% | 20.4% | 35.0% |
+| casual | +$6.32M, 27.5% | 19.5% | 34.5% |
+| smart_1 | +$5.22M, 25.1% | 14.0% | 33.3% |
+| widebody | +$3.86M, 10.6% | −15.5% | 21.0% |
+| favourite | +$3.61M, 28.7% | 19.4% | 37.4% |
+| careless | −$0.36M, −1.9% | −22.7% | 11.5% |
+
+Per day (10 companies × 30 days): 2 or more paying flights on 90% of days,
+none on 2%, best option $56,400 (median).
+
 **What the player sees each session** (`visualisation/daily_options.py`,
 5 companies x 30 days): a typical day has 2 profitable runs or charters
 where an aircraft stands, and 1 more that pays after bringing an aircraft
@@ -386,6 +413,12 @@ aircraft flew about half full and short-notice hire could not pay. Changes:
   double. Batches went from a mean of 4 shipments to 3.
 - **Best load:** a leg loads the combination of jobs that pays most within
   the payload limit, not the best price per kg first.
+- **Hold volume** (2026-12-30): a leg is limited by weight or by hold volume,
+  whichever fills first (`max_cargo_volume_m3` in `data/fleet.json`: 777F
+  653 m³, MD-11F 530, 737 185, RJ100 88). Before, 19–31 % of loaded flights
+  would not have fitted. When space is short the loader tries orders from
+  best pay per kg to best pay per m³, so dense and light cargo are mixed. The
+  card shows both, and says so when the hold is full.
 - **Splitting** (`market.split`, added 2026-12-28): a shipment may be spread
   over several flights in pieces of at least 1 t, as forwarders do; what is
   left stays on offer until the shipment's own expiry day. Before, about 14 %

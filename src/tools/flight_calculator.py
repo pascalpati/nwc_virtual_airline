@@ -45,36 +45,40 @@ _COUNTRY_REGION: dict[str, str] = {
 # Region-pair and default anchors are MARKET-AVERAGE yields (all commodities),
 # matching TYPE_MULTIPLIERS, which average ≈1.0 over a typical cargo mix.
 # (Originally set as general-freight yields; scaled by 1/0.85 on 2026-12-18
-# when general_freight moved to 0.85×, so general freight keeps its price.)
+# when general_freight moved to 0.85×, so general freight keeps its price.
+# Raised 15% on 2026-12-30, an estimate: world average yields rose about 30%
+# in the year to October 2026, but no rates were found for these lanes.)
 _YIELD_ANCHORS: dict[frozenset, list[tuple[float, float]]] = {
-    frozenset({"US",    "US"   }): [(500, 0.82), (1000, 1.06), (2000, 1.35), (3000, 1.59), (4500, 1.76)],
-    frozenset({"EU",    "EU"   }): [(500, 0.82), (1000, 1.06), (2000, 1.24), (3000, 1.41), (3500, 1.53)],
-    frozenset({"ASIA",  "ASIA" }): [(500, 0.76), (1000, 0.96), (2000, 1.18), (3000, 1.35), (5000, 1.53)],
-    frozenset({"NZ_AU", "NZ_AU"}): [(200, 1.29), ( 700, 1.65), (1500, 2.00), (2500, 2.24)],
-    frozenset({"US",    "EU"   }): [(5500, 2.59), (6500, 2.88), (7500, 3.12), (8500, 3.29)],
-    frozenset({"US",    "ASIA" }): [(9000, 2.47), (10500, 2.82), (12000, 3.12), (13500, 3.29)],
-    frozenset({"US",    "NZ_AU"}): [(9000, 2.82), (11000, 3.12), (13000, 3.29), (14000, 3.41)],
-    frozenset({"EU",    "ASIA" }): [(6000, 2.47), ( 8000, 3.06), (10000, 3.53), (11500, 3.88)],
-    frozenset({"EU",    "NZ_AU"}): [(16000, 4.00), (18000, 4.35), (20000, 4.59), (22000, 4.82)],
-    frozenset({"ASIA",  "NZ_AU"}): [(4000, 2.00), ( 6000, 2.47), ( 8000, 2.82), (10000, 3.12)],
+    frozenset({"US",    "US"   }): [(500, 0.94), (1000, 1.22), (2000, 1.55), (3000, 1.83), (4500, 2.02)],
+    frozenset({"EU",    "EU"   }): [(500, 0.94), (1000, 1.22), (2000, 1.43), (3000, 1.62), (3500, 1.76)],
+    frozenset({"ASIA",  "ASIA" }): [(500, 0.87), (1000, 1.10), (2000, 1.36), (3000, 1.55), (5000, 1.76)],
+    frozenset({"NZ_AU", "NZ_AU"}): [(200, 1.48), ( 700, 1.90), (1500, 2.30), (2500, 2.58)],
+    frozenset({"US",    "EU"   }): [(5500, 2.98), (6500, 3.31), (7500, 3.59), (8500, 3.78)],
+    frozenset({"US",    "ASIA" }): [(9000, 2.84), (10500, 3.24), (12000, 3.59), (13500, 3.78)],
+    frozenset({"US",    "NZ_AU"}): [(9000, 3.24), (11000, 3.59), (13000, 3.78), (14000, 3.92)],
+    frozenset({"EU",    "ASIA" }): [(6000, 2.84), ( 8000, 3.52), (10000, 4.06), (11500, 4.46)],
+    frozenset({"EU",    "NZ_AU"}): [(16000, 4.60), (18000, 5.00), (20000, 5.28), (22000, 5.54)],
+    frozenset({"ASIA",  "NZ_AU"}): [(4000, 2.30), ( 6000, 2.84), ( 8000, 3.24), (10000, 3.59)],
 }
 # Directional market rates for long-haul lanes (origin region, dest region).
 # Air cargo is strongly unbalanced: the headhaul out of Asia pays several
-# times the backhaul.  Anchored to 2024 spot averages:
+# times the backhaul.  Set to October 2026 spot rates (docs/realism_report.md): out
+# of Asia +24% to N. America and +20% to Europe, transatlantic +10%, on these 2024
+# averages; into Asia +10% is an estimate. Christmas comes on top (seasonal multiplier).
 #   China→Europe ≈ $3.9-4.4/kg, HKG→Europe $4.2 (Feb) - $5.5 (Dec)  [Xeneta, TAC/BAI]
 #   Europe→NE Asia ≈ $1.4-1.6/kg                                    [Xeneta Apr 2024]
 #   Europe→N. America $1.8 (Feb) - $3.3 (Dec);  N. America→Europe ≈ $1.1 [Xeneta]
 #   Asia-Pacific→USA ≈ $5.2/kg (Jun 2024); US→Asia ≈ ¼ of eastbound  [Xeneta, S&P Global]
 # These take precedence over the symmetric region-pair table below.
 _DIRECTIONAL_ANCHORS: dict[tuple[str, str], list[tuple[float, float]]] = {
-    ("ASIA", "EU"):   [(6000, 3.60), ( 8000, 4.00), (10000, 4.30), (11500, 4.50)],
-    ("EU",   "ASIA"): [(6000, 1.30), ( 8000, 1.45), (10000, 1.55), (11500, 1.65)],
-    ("EU",   "US"):   [(5500, 2.00), ( 6500, 2.10), ( 7500, 2.25), ( 8500, 2.40)],
-    ("US",   "EU"):   [(5500, 1.00), ( 6500, 1.05), ( 7500, 1.10), ( 8500, 1.20)],
-    ("ASIA", "US"):   [(9000, 4.60), (10500, 5.00), (12000, 5.30), (13500, 5.50)],
-    ("US",   "ASIA"): [(9000, 1.20), (10500, 1.30), (12000, 1.40), (13500, 1.50)],
+    ("ASIA", "EU"):   [(6000, 4.32), ( 8000, 4.80), (10000, 5.16), (11500, 5.40)],
+    ("EU",   "ASIA"): [(6000, 1.43), ( 8000, 1.59), (10000, 1.71), (11500, 1.81)],
+    ("EU",   "US"):   [(5500, 2.20), ( 6500, 2.31), ( 7500, 2.48), ( 8500, 2.64)],
+    ("US",   "EU"):   [(5500, 1.10), ( 6500, 1.16), ( 7500, 1.21), ( 8500, 1.32)],
+    ("ASIA", "US"):   [(9000, 5.70), (10500, 6.20), (12000, 6.57), (13500, 6.82)],
+    ("US",   "ASIA"): [(9000, 1.32), (10500, 1.43), (12000, 1.54), (13500, 1.65)],
 }
-_DEFAULT_ANCHORS: list[tuple[float, float]] = [(500, 0.82), (5000, 1.76), (15000, 3.53)]
+_DEFAULT_ANCHORS: list[tuple[float, float]] = [(500, 0.94), (5000, 2.02), (15000, 4.06)]
 
 # Legacy constants — kept for backward compatibility with any external callers.
 BASE_YIELD_USD_PER_KG: float          = 2.50

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from src.economy.engine import Economy, Leg, Mission, Result, _best_load, remove_jobs
+from src.economy.engine import Economy, Leg, Mission, Result, _best_load, remove_jobs, volume
 from src.economy.policies import (
     PLAN_AHEAD_DISCOUNT, _best_single_leg_profit, _cargo_options, _charter_options,
 )
@@ -51,6 +51,7 @@ def _cargo_note(e: Economy, code: str, leg: Leg, cap: float, taken=()) -> dict:
     kind "all"   — everything on offer on the route is loaded
          "limit" — the leg's payload limit (below the aircraft's structural
                    maximum) left cargo behind that would otherwise fit
+         "hold"  — the hold is full before the weight limit is reached
          "fit"   — the aircraft is full, or the rest travels whole and doesn't fit"""
     offered = remove_jobs(e.jobs.get((leg.o, leg.d), []), taken)     # without what earlier legs carry
     offered_kg = sum(j["weight_kg"] for j in offered)
@@ -62,11 +63,16 @@ def _cargo_note(e: Economy, code: str, leg: Leg, cap: float, taken=()) -> dict:
     spec = e.w.spec_by_code[code]
     structural = float(spec["max_cargo_weight_kg"])
     cause = limit_cause(e, code, leg.o, leg.d)
-    could = sum(j["weight_kg"] for j in _best_load(offered, structural, e.p["market"].get("split"))) if cause else 0
+    split, hold = e.p["market"].get("split"), e.w.hold(code)
+    could = sum(j["weight_kg"] for j in _best_load(offered, structural, split, hold)) if cause else 0
     if cause and could > leg.payload_kg + 1:
         return {**out, "note_kind": "limit",
                 "note": f"{left / 1000:.1f} t left behind: max {cap / 1000:.1f} t here, {cause}",
                 "tag": f"{left / 1000:.1f} t left ({cause.split(' at ')[0].split(' (')[0]})"}
+    if sum(j["revenue_usd"] for j in _best_load(offered, cap, split)) > leg.revenue + 1:      # more would go by weight
+        return {**out, "note_kind": "hold",
+                "note": f"{left / 1000:.1f} t left behind: the hold is full ({volume(leg.jobs):.0f} of {hold:.0f} m³)",
+                "tag": f"{left / 1000:.1f} t left (hold full)"}
     why = "the aircraft is full" if cap - leg.payload_kg < e.p["market"].get("split", {}).get("min_piece_kg", 0) else \
           "it won't fit with the rest"
     return {**out, "note_kind": "fit",
@@ -88,6 +94,7 @@ def _leg_dict(e: Economy, code: str, leg: Leg, charter: Optional[dict], taken=()
              **_piece(j)} for j in leg.jobs]
     return {"o": leg.o, "d": leg.d, "nm": round(s["nm"]), "block_hours": round(s["bh"], 2),
             "payload_kg": round(leg.payload_kg), "capacity_kg": round(cap),
+            "volume_m3": None if charter else round(volume(leg.jobs)), "hold_m3": round(e.w.hold(code)),
             "load_pct": round(100 * leg.payload_kg / cap) if cap else 0,
             "revenue_usd": round(leg.revenue * e.market), "jobs": jobs,
             "kind": "charter" if charter and leg.payload_kg > 0 else ("cargo" if leg.payload_kg > 0 else "ferry"),
@@ -254,6 +261,7 @@ def mission_view(co) -> Optional[dict]:
         s = e.w.leg_static(af.code, x["o"], x["d"])
         legs.append({"o": x["o"], "d": x["d"], "nm": round(e.w.nm(x["o"], x["d"])), "block_hours": round(s["bh"], 2),
                      "payload_kg": round(x["payload_kg"]), "revenue_usd": round(x["revenue_usd"]),
+                     "volume_m3": None if ms["charter"] else round(volume(x["jobs"])), "hold_m3": round(e.w.hold(af.code)),
                      "jobs": [{"cargo_type": j["cargo_type"], "weight_kg": j["weight_kg"], **_piece(j)} for j in x["jobs"]],
                      "kind": "charter" if ms["charter"] and x["payload_kg"] > 0 else ("cargo" if x["payload_kg"] > 0 else "ferry"),
                      "flown_day": x["flown_day"], "profit": x["profit"], "next": i == nxt})
