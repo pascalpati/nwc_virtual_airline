@@ -58,7 +58,15 @@
     "fuel_reversion_daily": 0.05,
     "generation_fraction_per_day": 0.34,
     "warmup_days": 2,
-    "consolidation": 4,
+    "consolidation": 3,
+    "airport_size": {
+      "_note": "How often an airport offers a batch of cargo comes from its real yearly tonnage (annual_cargo_tonnes in data/airports.json): batches_per_day x (tonnage / ref_kt) ^ exponent, at the default market share. The number of routes doesn't matter. exponent 0.5 = square root: four times the tonnage gives twice the batches. In strict proportion Shanghai would get 400 times Zagreb's cargo and small airports none. home_factor: the hub, where NWC is best known. min_kt: the smallest size counted (2026-12-30).",
+      "ref_kt": 300,
+      "batches_per_day": 0.15,
+      "exponent": 0.5,
+      "home_factor": 2,
+      "min_kt": 5
+    },
     "split": {
       "_note": "Shipments may be spread over several flights in pieces of at least min_piece_kg; whole_types always travel whole. A rush shipment (surge, 2-3 times the normal rate) keeps its premium only when all of it goes on one flight (2026-12-28).",
       "whole_types": ["outsize_heavy"],

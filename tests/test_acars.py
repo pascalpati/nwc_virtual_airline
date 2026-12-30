@@ -442,7 +442,9 @@ class Board(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         co = Company.new(seed=7, path=self.dir / "w.json", world=WORLD)
         co.start_session()
-        m, _ = next((m, d) for m, d in session_options(co.e) if m.legs[0].payload_kg > 0 and not m.charter)
+        m, _ = next((m, d) for m, d in session_options(co.e) if m.legs[0].payload_kg > 0 and not m.charter
+                    and d["code"] in ("B772F", "MD11F") and d["legs"][0]["nm"] < 1000)
+        # the made-up flight takes an hour or two: less than a widebody's minimum hire
         co.accept(m)
         db.STATE.update(co=co, options={}, options_day=None)
         acars_api.CONTACT.update(at=0.0, sim=False, title="", flown=0.0)
@@ -867,6 +869,31 @@ class EndToEnd(Board):
         while not ok():
             self.assertLess(time.time(), end, "timed out")
             time.sleep(0.1)
+
+
+class AirportSize(unittest.TestCase):
+    """An airport's real yearly tonnage decides how often it has cargo and how much."""
+
+    def test_bigger_airports_get_more_cargo(self):
+        from src.economy.engine import Economy, World, load_params
+        w = World()
+        e = Economy(load_params(), w, 1)
+        rate = e.batches_per_day
+        self.assertAlmostEqual(rate("ZSPD") / rate("KDFW"), (3778 / 750) ** 0.5)
+        self.assertEqual(rate("EDDK"), rate("KDFW"))              # same tonnage, different number of routes
+        self.assertGreater(rate("LEBB"), 0)                       # small airports aren't forgotten
+        before, e.reputation = rate("ZSPD"), 80
+        self.assertGreater(rate("ZSPD"), before)                  # a better name still brings more work
+        days, kg = {}, {}
+        for seed in range(4):
+            e = Economy(load_params(), w, seed)
+            for _ in range(60):
+                e.start_day()
+                for o in ("VHHH", "ZSPD", "OMDB", "LFLL", "LDZA", "LPPR"):
+                    now = sum(j["weight_kg"] for d in w.routes_from[o] for j in e.jobs.get((o, d), []))
+                    days[o], kg[o] = days.get(o, 0) + (now > 0), kg.get(o, 0) + now
+        self.assertGreater(min(days[o] for o in ("VHHH", "ZSPD", "OMDB")), 1.7 * max(days[o] for o in ("LFLL", "LDZA", "LPPR")))
+        self.assertGreater(min(kg[o] for o in ("VHHH", "ZSPD", "OMDB")), 5 * max(kg[o] for o in ("LFLL", "LDZA", "LPPR")))
 
 
 class Splitting(unittest.TestCase):

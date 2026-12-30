@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.tools.cargo_job_tool import (
-    EXPIRY_HOURS, SURGE_PROB, calculate_job_count, calculate_revenue, generate_single_job, _generate_surge_job,
+    EXPIRY_HOURS, SURGE_PROB, calculate_revenue, generate_single_job, _generate_surge_job,
 )
 from src.tools.contracts import contract_leg, load_contracts
 from src.tools.flight_calculator import CRUISE_SPEED_KT, _DEFAULT_CRUISE_SPEED_KT, haversine_nm
@@ -390,29 +390,32 @@ class Economy:
                 self.counts["charters_missed"] += 1      # no penalty: missing offers is normal
         self.charters = live
 
+    def batches_per_day(self, o: str) -> float:
+        """Average number of cargo batches NWC is offered at an airport each company
+        day. The airport's real yearly tonnage sets it (and the weight of each
+        shipment); the number of routes doesn't."""
+        s, a = self.p["market"]["airport_size"], self.w.airports[o]
+        size = max(s["min_kt"], (a.get("annual_cargo_tonnes") or 0) / 1000) / s["ref_kt"]
+        home = s["home_factor"] if a.get("node_role") == "hub" else 1
+        return s["batches_per_day"] * size ** s["exponent"] * home * self.market_share / self.p["market"]["share_base"]
+
     def _generate_jobs(self) -> None:
-        """One company day's share of a 3-day cargo cycle; NWC sees its market share."""
-        frac, share = self.p["market"]["generation_fraction_per_day"], self.market_share
+        """One company day's new cargo at every airport."""
         # Consolidation: NWC wins a route's business as a block of shipments (a
-        # forwarder's consolidation), not one stray parcel at a time. Same cargo
-        # on average, but fewer, fuller loads. Block size 1..2k-1, mean k.
+        # forwarder's consolidation), not one stray parcel at a time. Block size
+        # 1..2k-1, mean k.
         block = max(1, int(self.p["market"].get("consolidation", 1)))
-        dt = self._dt()
+        frac, dt = self.p["market"]["generation_fraction_per_day"], self._dt()
         for o, dests in self.w.routes_from.items():
             origin = self.w.airports[o]
             per_kg = [d for d in dests if not contract_leg(o, d)]
             if not per_kg:
                 continue
-            slots = [d for d in per_kg for _ in range(2)]
-            bonus = max(0, calculate_job_count(origin, dt) - 2 * len(per_kg))
-            slots += [random.choice(per_kg) for _ in range(bonus)]
-            for d in slots:
-                if block == 1:
-                    if random.random() < frac and random.random() < share:
-                        self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
-                elif random.random() < frac * share / block:
-                    for _ in range(random.randint(1, 2 * block - 1)):
-                        self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
+            rate = self.batches_per_day(o)
+            for _ in range(int(rate) + (random.random() < rate % 1)):
+                d = random.choice(per_kg)
+                for _ in range(random.randint(1, 2 * block - 1)):
+                    self._add_job(generate_single_job(origin, self.w.airports[d], dt), o, d)
             if random.random() < SURGE_PROB.get(origin.get("node_role", "focus_city"), 0) * frac:
                 d = random.choice(per_kg)
                 self._add_job(_generate_surge_job(origin, self.w.airports[d], dt), o, d)

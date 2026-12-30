@@ -99,9 +99,9 @@ At the start of the session:
    step.
 5. Expired cargo and expired charter offers disappear. Missing a charter
    costs nothing: you will miss many, and the customer simply asks again later.
-6. New cargo jobs appear: a third of a 3-day cargo cycle, from the existing
-   generator (`src/tools/cargo_job_tool.py`). NWC is offered only its
-   **market share** of them.
+6. New cargo jobs appear at each airport, as often and as heavy as its real
+   yearly tonnage suggests (`market.airport_size`; the jobs themselves come
+   from `src/tools/cargo_job_tool.py`). A higher **market share** brings more.
 7. A charter offer may pop up.
 8. **Bankruptcy:** if cash is below minus the credit line, the company is
    bankrupt.
@@ -372,10 +372,18 @@ cash reserve of the 2026-12-20 retune below.
 **The 2026-12-20 retune.** Playing the board showed mostly red options: with
 a 12–15 % market share each route held about one shipment at a time, so
 aircraft flew about half full and short-notice hire could not pay. Changes:
-- **Consolidation** (`market.consolidation` = 4): NWC wins a route's cargo
+- **Consolidation** (`market.consolidation` = 4, since 2026-12-30: 3): NWC wins a route's cargo
   as a block of 1–7 shipments (mean 4), the way forwarders consolidate. The
   same cargo on average, in fewer and fuller loads (load factor about 55 %
   → 70 %).
+- **Airport size** (`market.airport_size`, 2026-12-30, user's decision): an
+  airport's real yearly tonnage (`annual_cargo_tonnes`) sets how often it
+  offers cargo, as it already did for the weight of each shipment. Before,
+  the chance was per route, so Shanghai (3.8M t, 3 routes) had cargo on 43 %
+  of days and Zagreb (9,000 t) on 25 %; now 96 % and 18 %. Batches grow with
+  the square root of the tonnage: strict proportion would give Shanghai 400
+  times Zagreb's cargo and leave the small airports empty. The hub counts
+  double. Batches went from a mean of 4 shipments to 3.
 - **Best load:** a leg loads the combination of jobs that pays most within
   the payload limit, not the best price per kg first.
 - **Splitting** (`market.split`, added 2026-12-28): a shipment may be spread
