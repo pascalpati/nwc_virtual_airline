@@ -386,6 +386,10 @@ aircraft flew about half full and short-notice hire could not pay. Changes:
   keeps its premium only when all of it goes on one flight; split, it pays the
   normal rate. A piece counts for its share of a delivered shipment in the
   reputation. Two flights of the same route in one trip can share a shipment.
+- **737 cargo limit** (2026-12-30): 20,096 kg, not the 23,099 kg its weights
+  allow, because that is the most the PMDG 737-800BCF loads from a SimBrief
+  plan. It is `max_cargo_weight_kg` in `data/fleet.json`; the weights
+  themselves stay equal to SimBrief's.
 - **Overhead** $5,000 → $10,000 a day, to keep the yearly result for
   careful play near 10–17 %. Overhead is not part of any option's profit,
   so it trims the year without turning options red (lowering cargo rates

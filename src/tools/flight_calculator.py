@@ -400,7 +400,7 @@ def max_payload_kg(
         mlw_kg:          Maximum landing weight in kg (None → skip constraint).
         oew_kg:          Operating empty weight in kg (None → skip all weight limits).
         mzfw_kg:         Maximum zero fuel weight in kg (None → use fallback_max_kg).
-        fallback_max_kg: Used as structural limit only when mzfw_kg or oew_kg is None.
+        fallback_max_kg: The most cargo the aircraft can load; also the structural limit when mzfw_kg or oew_kg is None.
 
     Returns:
         Maximum carriable payload in kg for this specific route, as an integer ≥ 0.
@@ -409,7 +409,8 @@ def max_payload_kg(
         from src.tools.payload_range import payload_at, airport_limits
         ac = {"range_nm": range_nm, "fuel_capacity_kg": fuel_capacity_kg,
               "fuel_burn_kg_hr": fuel_burn_kg_hr, "mtow_kg": mtow_kg, "airframe_icao": airframe_icao,
-              "mlw_kg": mlw_kg, "oew_kg": oew_kg, "mzfw_kg": mzfw_kg}
+              "mlw_kg": mlw_kg, "oew_kg": oew_kg, "mzfw_kg": mzfw_kg,
+              "max_cargo_weight_kg": fallback_max_kg}
         lim = airport_limits(ac, origin_airport, dest_airport)
         p = payload_at(ac, distance_nm, lim["tow_limit_kg"], lim["ldw_limit_kg"])
         if p is not None:

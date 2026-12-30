@@ -266,8 +266,8 @@ def _checks(f: Flight, n: dict, c: dict) -> dict:
         f"{left / 1000:.1f} t left, about {minutes:.0f} min; plan {planned / 1000:.1f} t")
 
     def near(key, dev):
-        return 1 if abs(dev) <= n[key].get("pct", n[key].get("min")) else 0.5 if abs(dev) <= n[key]["half"] else 0
-    dev = 100 * (rec["fuel_kg"] / plan["fuel_kg"] - 1)
+        return 1 if dev <= n[key].get("pct", n[key].get("min")) else 0.5 if dev <= n[key]["half"] else 0
+    dev = 100 * (rec["fuel_kg"] / plan["fuel_kg"] - 1)                                  # using less is never a fault
     out["fuel_plan"] = (near("fuel_plan", dev), f"{abs(dev):.1f}% {'over' if dev > 0 else 'under'} plan")
     dev = 60 * (rec["block_hours"] - plan["block_hours"])
     out["time_plan"] = (near("time_plan", dev), f"{abs(dev):.0f} min {'over' if dev > 0 else 'under'} plan")
@@ -359,8 +359,14 @@ def _experiments(f: Flight, n: dict, code: str) -> dict:
                 turn = max(turn, b["gs"])
     if turn:
         out["turns"] = (turn <= n["turns"]["kt"] + 0.5, f"Up to {turn:.0f} kt", round(turn))
+    lowest = around = 1e9                             # a go-around: low, then up again by 500 ft
+    for x in f.down:
+        lowest = min(lowest, x["alt"])
+        if lowest < f.field + 3000 and x["alt"] > lowest + 500:
+            around = 0
     level = sum(b["t"] - a["t"] for a, b in zip(f.down, f.down[1:]) if abs(a["vs"]) < 300 and a["alt"] < f.top - 1000 and a["agl"] > 1000)
-    out["cdo"] = (level <= n["cdo"]["s"], f"{_dur(level)} level", round(level))
+    out["cdo"] = (None, "Not judged after a go-around", None) if not around else (
+        level <= n["cdo"]["s"], f"{_dur(level)} level", round(level))
     late = [x for x, *_ in moves + gear if x["t"] > t["on"] - 1800 and x in f.down]
     if late:
         h, k = min(x["alt"] - f.field for x in late), n["config_early"]
@@ -372,6 +378,20 @@ def _experiments(f: Flight, n: dict, code: str) -> dict:
     most = max(x["eng"] for x in f.air)
     alone = sum(b["t"] - a["t"] for a, b in zip(f.taxi[1], f.taxi[1][1:]) if 0 < a["eng"] < most and a["gs"] > 1)
     out["one_engine"] = (None, f"Used for {_dur(alone)}" if alone > 30 else "Not used", round(alone))
+    return out
+
+
+def _promoted(ex: dict, n: dict, code: str) -> dict:
+    """Checks that began as experiments and now count: (part, text) from the value they measured."""
+    lim = n["braking"]["limit_g"].get(code)
+    steps = {"height_loss": (n["height_loss"]["ft"],) * 2, "turns": (n["turns"]["kt"], n["turns"]["half"]),
+             "cdo": (n["cdo"]["s"], n["cdo"]["half"]),
+             "braking": lim and (lim + n["braking"]["tol"], lim + n["braking"]["half"])}
+    out = {"turns": (None, "No tight turns")}
+    for k, step in steps.items():
+        if k in ex:
+            _, text, v = ex[k]
+            out[k] = (None if v is None or not step else 1 if v <= step[0] else 0.5 if v <= step[1] else 0, text)
     return out
 
 
@@ -397,6 +417,8 @@ def score(samples: list[dict], frames: list[dict], report: dict, spec: dict, cod
     n = {x["id"]: x.get("n", {}) for x in _all(r)}
     got = _checks(f, n, {"plan": report["plan"], "recorded": rec, "spec": spec, "landing": report.get("landing"), "trusted": trusted})
     unstable = got.pop("_unstable")
+    ex = _experiments(f, n, code)
+    got.update(_promoted(ex, n, code))
     phases, earned, possible = [], 0.0, 0
     for i, p in enumerate(r["phases"]):
         rows = []
@@ -422,7 +444,6 @@ def score(samples: list[dict], frames: list[dict], report: dict, spec: dict, cod
         notes.append("This landing counts as a crash: score 0.")
     elif land.get("g", 0) > 2.2:
         notes.append("Heavy landing, over 2.2 g: the aircraft would need an inspection.")
-    ex = _experiments(f, n, code)
     trials = [{"id": x["id"], "name": x["name"], "limit": x["limit"], "ok": ex[x["id"]][0], "text": ex[x["id"]][1], "value": ex[x["id"]][2]}
               for g in r["experimental"] for x in g["rules"] if x["id"] in ex]
     band = next(b for b in r["bands"] if b[0] <= total <= b[1])

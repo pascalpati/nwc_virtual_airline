@@ -266,6 +266,8 @@ class Score(unittest.TestCase):
                  "qnh": 1013 if h > 8000 else 1020, "wind": 5, "wdir": 90, "gear": int(t < 645 or t > 6700),
                  "flaps": 5 if t < 720 else 30 if 6750 < t < 7100 else 0, "nav": int(t > -30), "bcn": int(-20 < t < 7640),
                  "stb": int(590 < t < 7050), "ldg": int(590 < t < 1040 or 6100 < t < 7050), "stall": 0, "over": 0}
+            if 390 <= t < 430:                       # a tight corner while taxiing out, there and back
+                x.update(gs=12, hdg=90 + 8 * max(0, 9 - abs(t - 409)))
             x.update((change(t, h) if change else None) or {})
             xs.append(x)
         fr = frames or [{"k": "f", "t": 6994 + i / 30, "g": 1.2 if i == 181 else 1.0, "vs": -150, "agl": max(0, 60 - i / 3), "bank": 1,
@@ -299,15 +301,22 @@ class Score(unittest.TestCase):
         for rule, want, change, rec in (
                 ("beacon", 0, lambda t, h: {"bcn": int(500 < t < 7640)}, {}),
                 ("nav", 0, lambda t, h: {"nav": int(t > 200)}, {}),
-                ("taxi", 1.5, lambda t, h: {"gs": 33} if 200 < t < 260 else None, {}),
+                ("taxi", 1, lambda t, h: {"gs": 33} if 200 < t < 260 else None, {}),
                 ("taxi", 0, lambda t, h: {"gs": 40} if 200 < t < 260 else None, {}),
                 ("to_flaps", 0, lambda t, h: {"flaps": 0} if t < 720 else None, {}),
                 ("to_lights", 1, lambda t, h: {"stb": int(700 < t < 7050)}, {}),
                 ("gear_up", 1, lambda t, h: {"gear": 1} if t < 665 else None, {}),
                 ("speed_10k", 1.5, lambda t, h: {"ias": 260} if 5000 < h < 9000 else None, {}),
                 ("speed_10k", 0, lambda t, h: {"ias": 290} if 5000 < h < 9000 else None, {}),
-                ("ldg_10k", 1, lambda t, h: {"ldg": 1} if 1000 < t < 1500 else None, {}),
+                ("ldg_10k", 0.5, lambda t, h: {"ldg": 1} if 1000 < t < 1500 else None, {}),
                 ("std", 0, lambda t, h: {"qnh": 1020} if t < 3000 else None, {}),
+                ("turns", 0.5, lambda t, h: {"gs": 18} if 390 <= t < 430 else None, {}),
+                ("turns", 0, lambda t, h: {"gs": 24} if 390 <= t < 430 else None, {}),
+                ("height_loss", 0, lambda t, h: {"alt": h - 100} if 740 < t < 760 else None, {}),
+                ("cdo", 0.5, lambda t, h: {"vs": 0} if 5000 < t < 5200 else None, {}),
+                ("cdo", 0, lambda t, h: {"vs": 0} if 5000 < t < 5400 else None, {}),
+                ("braking", 0, lambda t, h: {"gs": max(15, 140 - (t - 7000) * 12)} if 7000 <= t < 7060 else None, {}),
+                ("braking", 1, lambda t, h: {"gs": max(15, 140 - (t - 7000) * 9.6)} if 7000 <= t < 7060 else None, {}),
                 ("warnings", 0, lambda t, h: {"stall": 1} if t == 3000 else None, {}),
                 ("gentle", 1, lambda t, h: {"bank": 36} if 3000 < t < 3010 else None, {}),
                 ("config", 3, lambda t, h: {"flaps": 25} if 6750 < t < 6930 else None, {}),
@@ -319,7 +328,7 @@ class Score(unittest.TestCase):
                 ("load", 0, None, {"zfw_kg": 50000}),
                 ("fuel_plan", 1, None, {"fuel_kg": 5400}),
                 ("time_plan", 0, None, {"block_hours": 2.6}),
-                ("engines", 1.5, lambda t, h: {"eng": 0} if t < 580 else None, {}),
+                ("engines", 0.5, lambda t, h: {"eng": 0} if t < 580 else None, {}),
                 ("rate", 0, lambda t, h: {"rate": 4} if low(t, h) else None, {})):
             with self.subTest(rule=rule, want=want):
                 s = self.fly(change, **rec)
@@ -327,6 +336,9 @@ class Score(unittest.TestCase):
                 self.assertLess(s["total"], 100)
                 hurt = {x["id"] for p in s["phases"] for x in p["rules"] if x["earned"] not in (None, x["points"])}
                 self.assertEqual(hurt, {rule})
+
+    def test_saving_fuel_and_time_costs_nothing(self):
+        self.assertEqual(self.fly(fuel_kg=3000, block_hours=1.2)["total"], 100)
 
     def test_unstable_approach_and_crash(self):
         s = self.fly(lambda t, h: {"vs": -1500} if t > 3000 and 300 < h < 900 else None)
@@ -342,7 +354,8 @@ class Score(unittest.TestCase):
             if 6200 <= t < 6500:
                 a = max(400, 6000 - (t - 6200) * 40) if t < 6400 else 400 + (t - 6400) * 50
                 return {"alt": a + 100, "agl": a, "vs": -2400 if t < 6340 else 3000}
-        self.assertEqual(self.fly(change)["total"], 100)
+        s = self.fly(change)
+        self.assertEqual((s["total"], self.part(s, "cdo")), (100, None))
 
     def test_no_score(self):
         self.assertIn("slew", self.fly(flags=["slew mode was used"])["none"])
@@ -687,7 +700,7 @@ class Board(unittest.TestCase):
             self.assertIn(x["state"], ("ready", "needs"))
             self.assertTrue(all(x[k] for k in ("name", "limit", "why", "how")), x["name"])
         types = json.loads((ROOT / "data" / "acars_profiles.json").read_text(encoding="utf-8"))["types"]
-        brake = next(x for g in r["experimental"] for x in g["rules"] if x["name"] == "Braking")
+        brake = next(x for g in r["phases"] for x in g["rules"] if x["name"] == "Braking")
         self.assertEqual(set(brake["n"]["limit_g"]), set(types))                 # a limit for every aircraft
         self.assertEqual([f"{g:.2f} g" for g in brake["n"]["limit_g"].values()], [b[2] for b in r["braking"]["types"]])
         scores = [n for lo, hi, *_ in r["bands"] for n in range(lo, hi + 1)]
@@ -927,7 +940,7 @@ class Splitting(unittest.TestCase):
             co = Company(self.e, True, path)
             m, d, err = custom_mission(self.e, self.af.name, ["LIRF"])
             self.assertEqual(err, "")
-            self.assertIn("4.8 t left behind: max 22.2 t", d["legs"][0]["note"])
+            self.assertIn("6.9 t left behind: the aircraft is full (max 20.1 t", d["legs"][0]["note"])
             co.accept(m)
             self.assertAlmostEqual(sum(j["weight_kg"] for j in self.market()), 27000 - m.legs[0].payload_kg, places=3)
             co = Company.load(path)                # the saved company keeps the pieces
@@ -936,6 +949,17 @@ class Splitting(unittest.TestCase):
             self.assertEqual(len(jobs), 2)         # joined again, not duplicated
             self.assertAlmostEqual(sum(j["weight_kg"] for j in jobs), 27000, places=3)
             self.assertAlmostEqual(sum(j["revenue_usd"] for j in jobs), 43000, places=3)
+
+    def test_never_more_than_the_aircraft_can_load(self):
+        """The simulator's 737 takes 20,096 kg, less than its weights allow; other limits still count."""
+        from src.tools.payload_range import payload_limit
+        spec = self.e.w.spec_by_code["B738F"]
+        self.assertEqual(payload_limit(spec, 100), (20096, "structural"))
+        for code in ("B772F", "MD11F", "RJ1HQT"):
+            other = self.e.w.spec_by_code[code]
+            self.assertEqual(other["max_cargo_weight_kg"], other["mzfw_kg"] - other["oew_kg"])
+        self.assertEqual(payload_limit(spec, 100, ldw_limit_kg=55000)[1], "airport_landing")
+        self.assertLess(payload_limit(spec, 3500)[0], 20096)
 
     def test_same_route_twice_in_one_trip(self):
         from src.economy.dispatch import custom_mission

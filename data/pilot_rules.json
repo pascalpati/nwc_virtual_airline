@@ -1,7 +1,7 @@
 {
   "_note": "The one source of NWC's flying rules. The scorer (src/acars/score.py) reads the numbers in \"n\"; the page /rules shows the same numbers in the texts ({kt} is filled in from \"n\"). state: ready = the recording already holds what is needed; needs = a new reading is needed first.",
-  "version": "0.4",
-  "date": "2026-12-24",
+  "version": "0.5",
+  "date": "2026-12-30",
   "status": "Trial. Flights are scored, but the score doesn't change reputation or money yet.",
   "principles": [
     ["New checks start as experiments", "They are measured and shown, but give and cost no points until they have proven themselves."],
@@ -55,7 +55,8 @@
       "rules": [
         {"id": "beacon", "name": "Beacon on whenever an engine runs", "points": 2, "full": "On before the first engine starts, until the last has stopped", "part": "–", "why": "Warns ground staff to stay clear.", "how": "Beacon switch and engines, {s} s tolerance", "state": "ready", "n": {"s": 20}},
         {"id": "nav", "name": "Navigation lights on when moving", "points": 1, "full": "On from pushback to parking", "part": "–", "why": "Others can see the aircraft and its direction.", "how": "Navigation light switch, {s} s tolerance", "state": "ready", "n": {"s": 30}},
-        {"id": "taxi", "name": "Taxi speed", "points": 3, "full": "Up to {kt} kt", "part": "Half: up to {half} kt", "why": "Brakes, tyres and stopping distance.", "how": "Ground speed outside the take-off and landing roll, {s} s tolerance", "state": "ready", "n": {"kt": 30, "half": 35, "s": 5}},
+        {"id": "taxi", "name": "Taxi speed", "points": 2, "full": "Up to {kt} kt", "part": "Half: up to {half} kt", "why": "Brakes, tyres and stopping distance.", "how": "Ground speed outside the take-off and landing roll, {s} s tolerance", "state": "ready", "n": {"kt": 30, "half": 35, "s": 5}},
+        {"id": "turns", "name": "Taxi speed in tight turns", "points": 1, "full": "Up to {kt} kt", "part": "Half: up to {half} kt", "why": "Sideways load on tyres, gear and pallets.", "how": "Ground speed while turning", "state": "ready", "n": {"kt": 15, "half": 20, "deg_s": 3}},
         {"id": "to_flaps", "name": "Take-off flaps set", "points": 2, "full": "Set before the take-off roll", "part": "–", "why": "A take-off without flaps may not get airborne in time.", "how": "Flap lever at the start of the roll", "state": "ready"},
         {"id": "to_lights", "name": "Strobes and landing lights on for take-off", "points": 2, "full": "Both on before the take-off roll", "part": "Half: one of them", "why": "Makes the aircraft visible on the runway.", "how": "Light switches", "state": "ready"},
         {"id": "to_centre", "name": "Centreline on take-off", "points": 2, "full": "Within 4 m (8 m in strong wind)", "part": "Half: within 10 m", "why": "Keeps clear of the runway edge if an engine fails.", "how": "Position against the simulator's runway", "state": "needs"},
@@ -68,7 +69,8 @@
       "points": 15,
       "rules": [
         {"id": "speed_10k", "name": "Speed below 10,000 ft", "points": 3, "full": "Up to {kt} kt ({tol} kt tolerance)", "part": "Half: up to {half} kt. A heavy take-off (over {heavy_pct}% of maximum weight) may climb at up to {heavy} kt", "why": "The legal limit in most airspace.", "how": "Indicated speed, {s} s tolerance", "state": "ready", "n": {"ft": 10000, "kt": 250, "tol": 5, "half": 265, "heavy": 280, "heavy_pct": 90, "s": 10}},
-        {"id": "ldg_10k", "name": "Landing lights and 10,000 ft", "points": 2, "full": "Off by {off:,} ft in the climb, on by {on:,} ft in the descent", "part": "Half: one of the two", "why": "Visible where birds and small aircraft fly; saves the lamps above.", "how": "Landing light switch and height, {s} s tolerance", "state": "ready", "n": {"off": 12000, "on": 9000, "s": 10}},
+        {"id": "ldg_10k", "name": "Landing lights and 10,000 ft", "points": 1, "full": "Off by {off:,} ft in the climb, on by {on:,} ft in the descent", "part": "Half: one of the two", "why": "Visible where birds and small aircraft fly; saves the lamps above.", "how": "Landing light switch and height, {s} s tolerance", "state": "ready", "n": {"off": 12000, "on": 9000, "s": 10}},
+        {"id": "height_loss", "name": "No height loss after take-off", "points": 1, "full": "No more than {ft} ft lost in the first 3 minutes", "part": "–", "why": "A sign of flaps retracted too early or a distracted crew.", "how": "Height", "state": "ready", "n": {"ft": 100, "s": 180}},
         {"id": "std", "name": "Altimeter in cruise", "points": 2, "full": "{hpa} hPa, within {tol}", "part": "–", "why": "All traffic at height uses the same setting.", "how": "Altimeter setting in level flight above 20,000 ft, {s} s tolerance", "state": "ready", "n": {"hpa": 1013, "tol": 1, "s": 60}},
         {"id": "qnh", "name": "Altimeter for take-off and landing", "points": 2, "full": "Within 2 hPa of the local pressure", "part": "Half: within 4 hPa", "why": "4 hPa wrong is over 100 ft wrong.", "how": "Altimeter setting against the simulator's sea-level pressure", "state": "needs"},
         {"id": "warnings", "name": "No stall or overspeed warning", "points": 3, "full": "No stall warning; overspeed up to {s} s in total", "part": "–", "why": "The limits of the aircraft.", "how": "Warnings from the aircraft", "state": "ready", "n": {"s": 30}},
@@ -107,22 +109,23 @@
         {"id": "load", "name": "Load what was planned", "points": 2, "full": "Zero-fuel weight within {pct}% of the plan", "part": "–", "why": "Performance figures depend on it.", "how": "Aircraft weight less fuel, once checked on the type", "state": "ready", "n": {"pct": 2}},
         {"id": "weights", "name": "Stay within the weight limits", "points": 2, "full": "Under maximum take-off and landing weight", "part": "–", "why": "Structure, brakes and runway length.", "how": "Aircraft weight at take-off and landing", "state": "ready"},
         {"id": "reserve", "name": "Land with enough fuel", "points": 4, "full": "At least {min} minutes, and {pct}% of what the plan expected to be left", "part": "–", "why": "Enough to go around and try again.", "how": "Fuel at the gate and your average burn in the air", "state": "ready", "n": {"min": 30, "pct": 90}},
-        {"id": "fuel_plan", "name": "Fuel close to plan", "points": 2, "full": "Within {pct}%", "part": "Half: within {half}%", "why": "Fuel is one of the largest costs.", "how": "Fuel from gate to gate", "state": "ready", "n": {"pct": 5, "half": 10}},
-        {"id": "time_plan", "name": "Time close to plan", "points": 2, "full": "Block time within {min} minutes", "part": "Half: within {half} minutes", "why": "Hire is paid by the hour.", "how": "Gate to gate, in flight time", "state": "ready", "n": {"min": 15, "half": 30}},
-        {"id": "engines", "name": "Look after the engines", "points": 3, "full": "3 minutes running before take-off and 3 minutes after landing", "part": "Half: one of the two", "why": "Even warming and cooling makes engines last.", "how": "Engine running times", "state": "ready", "n": {"s": 180}},
+        {"id": "fuel_plan", "name": "Fuel no more than planned", "points": 2, "full": "Less than planned, or up to {pct}% over", "part": "Half: up to {half}% over", "why": "Fuel is one of the largest costs. Saving it is always fine, as long as enough is left at landing.", "how": "Fuel from gate to gate", "state": "ready", "n": {"pct": 5, "half": 10}},
+        {"id": "time_plan", "name": "Time no longer than planned", "points": 1, "full": "Faster than planned, or up to {min} minutes over", "part": "Half: up to {half} minutes over", "why": "Hire is paid by the hour, so arriving early saves money.", "how": "Gate to gate, in flight time", "state": "ready", "n": {"min": 15, "half": 30}},
+        {"id": "cdo", "name": "Smooth descent", "points": 1, "full": "Less than 2.5 minutes of level flight between cruise and 1,000 ft", "part": "Half: less than 5 minutes", "why": "Level flight low down burns more fuel and makes more noise.", "how": "Height and vertical speed. Not scored after a go-around", "state": "ready", "n": {"s": 150, "half": 300}},
+        {"id": "engines", "name": "Look after the engines", "points": 1, "full": "3 minutes running before take-off and 3 minutes after landing", "part": "Half: one of the two", "why": "Even warming and cooling makes engines last.", "how": "Engine running times", "state": "ready", "n": {"s": 180}},
+        {"id": "braking", "name": "Braking", "points": 2, "full": "Up to the strongest autobrake setting of the type, see the table below", "part": "Half: up to {half:.2f} g above it", "why": "Hot brakes delay the next departure, and cargo pushes forward. Using any autobrake setting is fine.", "how": "Loss of speed after touchdown, averaged over 3 s, 0.03 g tolerance. Rejected take-offs don't count", "state": "ready", "n": {"tol": 0.03, "s": 3, "limit_g": {"B738F": 0.43, "B772F": 0.34, "MD11F": 0.28, "RJ1HQT": 0.3}, "half": 0.1}},
         {"id": "rate", "name": "Normal speed near the ground", "points": 2, "full": "1x below {ft:,} ft", "part": "–", "why": "The landing can't be judged properly at a higher speed.", "how": "Simulation speed, {s} s tolerance", "state": "ready", "n": {"ft": 3000, "s": 5}}
       ]
     }
   ],
   "experimental_note": "These checks collect data only. They give and cost no points. The limits are starting values, set by NWC, and will be corrected once there are real flights to compare.",
-  "experimental_steps": "A check can move into the score when it has worked on at least 5 flights of a type, its limit fits the flights flown, and you agree. Another rule then gives up points, so the total stays 100. A check that proves unreliable is dropped.",
+  "experimental_steps": "A check can move into the score when it has worked on at least 5 flights, its limit fits the flights flown, and you agree. Another rule then gives up points, so the total stays 100. A check that proves unreliable is dropped.",
   "experimental": [
     {
       "name": "Safety",
       "rules": [
         {"id": "rotation", "name": "Rotation at take-off", "limit": "{lo} to {hi}° per second", "why": "Too fast risks a tail strike, too slow uses up runway.", "how": "Nose angle in the last seconds before lift-off", "state": "ready", "n": {"lo": 2, "hi": 3}},
         {"id": "tail", "name": "Tail clearance", "limit": "Limit per type, to be learned", "why": "A long freighter can touch its tail at lift-off or landing.", "how": "Highest nose angle with the wheels on the ground", "state": "ready"},
-        {"id": "height_loss", "name": "No height loss after take-off", "limit": "No more than {ft} ft in the first 3 minutes", "why": "A sign of flaps retracted too early or a distracted crew.", "how": "Height", "state": "ready", "n": {"ft": 100, "s": 180}},
         {"id": "low_sink", "name": "Descent rate near the ground", "limit": "Up to {bands[0][1]:,} ft/min below {bands[0][0]:,} ft, up to {bands[1][1]:,} ft/min below {bands[1][0]:,} ft", "why": "Leaves time to react to rising ground.", "how": "Vertical speed and height above ground, 5 s tolerance", "state": "ready", "n": {"bands": [[2500, 2000], [1500, 1500]], "s": 5}},
         {"id": "rto", "name": "Rejected take-off", "limit": "Logged when stopped from above {kt} kt", "why": "Stopping from high speed heats the brakes. Never a fault: stopping can be the right decision.", "how": "Speed on the runway", "state": "ready", "n": {"kt": 80}},
         {"id": "wind", "name": "Wind at landing", "limit": "Tailwind up to {tail} kt; crosswind limit per type", "why": "Tailwind makes the landing longer.", "how": "Wind and heading at touchdown", "state": "ready", "n": {"tail": 10}},
@@ -135,8 +138,6 @@
     {
       "name": "Care of aircraft and cargo",
       "rules": [
-        {"id": "braking", "name": "Braking", "limit": "Up to the strongest autobrake setting of the type, see the table below", "why": "Hot brakes delay the next departure, and cargo pushes forward. Using any autobrake setting is fine.", "how": "Loss of speed after touchdown, averaged over 3 s, 0.03 g tolerance. Rejected take-offs don't count", "state": "ready", "score_plan": "2 points: full up to the limit, half up to 0.10 g above it. The points come from the engine rule, which goes from 3 to 1.", "n": {"tol": 0.03, "s": 3, "limit_g": {"B738F": 0.43, "B772F": 0.34, "MD11F": 0.28, "RJ1HQT": 0.3}}},
-        {"id": "turns", "name": "Taxi speed in tight turns", "limit": "Up to {kt} kt", "why": "Sideways load on tyres, gear and pallets.", "how": "Ground speed while turning", "state": "ready", "n": {"kt": 15, "deg_s": 3}},
         {"id": "reverse", "name": "Reverse thrust", "limit": "Back to idle by 60 kt; idle only on long, dry runways", "why": "At low speed the engines can take in their own exhaust and loose stones.", "how": "Reverser position and speed", "state": "needs"},
         {"id": "derate", "name": "Reduced-thrust take-off", "limit": "Used when runway and weight allow", "why": "Much less wear on the engines.", "how": "Engine speed at take-off", "state": "needs"},
         {"id": "anti_ice", "name": "Engine anti-ice", "limit": "On in cloud or rain at 10 °C or colder", "why": "Ice can damage the engine.", "how": "Switch, temperature and cloud", "state": "needs"}
@@ -145,7 +146,6 @@
     {
       "name": "Saving fuel",
       "rules": [
-        {"id": "cdo", "name": "Smooth descent", "limit": "Less than 2.5 minutes of level flight below cruise", "why": "Level flight low down burns more fuel and makes more noise.", "how": "Height and vertical speed", "state": "ready", "n": {"s": 150}},
         {"id": "config_early", "name": "Gear and landing flaps not too early", "limit": "Between {hi:,} and {lo:,} ft", "why": "Early drag costs fuel; late drag makes the approach unstable.", "how": "Levers and height", "state": "ready", "n": {"hi": 3000, "lo": 1500}},
         {"id": "flaps_up", "name": "Flaps up after take-off", "limit": "Started between {lo:,} and {hi:,} ft", "why": "Earlier acceleration saves fuel; some airports want 3,000 ft for noise.", "how": "Flap lever and height", "state": "ready", "n": {"lo": 1000, "hi": 3000}},
         {"id": "one_engine", "name": "Taxi in on one engine", "limit": "Noted when used, after 3 minutes of cooling", "why": "Saves fuel after landing.", "how": "Engines while taxiing", "state": "ready"},
@@ -207,7 +207,7 @@
         ["Brief the approach and the go-around before starting down", "Advice"],
         ["Back to 1x before 3,000 ft", "Scored"],
         ["Local pressure set below the transition level", "Scored"],
-        ["Smooth descent without long level parts", "Experimental"],
+        ["Smooth descent without long level parts", "Scored"],
         ["Speed brakes in before 1,000 ft, then armed", "Experimental"],
         ["Autobrake set", "Logged"],
         ["Not stable at 500 ft: go around", "Scored"]
@@ -217,7 +217,7 @@
       "After landing",
       [
         ["Reverse thrust back to idle by 60 kt", "Experimental"],
-        ["Gentle braking, slow in tight turns", "Experimental"],
+        ["Gentle braking, slow in tight turns", "Scored"],
         ["Strobes and landing lights off after leaving the runway", "Logged"],
         ["Flaps up and spoilers down before the gate", "Logged"],
         ["Parking brake set, engines off, then beacon off", "Logged"],

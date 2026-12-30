@@ -60,7 +60,7 @@ def _cargo_note(e: Economy, code: str, leg: Leg, cap: float, taken=()) -> dict:
         return {**out, "note_kind": "all", "note": f"All the cargo on offer on this route · room for {cap / 1000:.1f} t",
                 "tag": "all cargo on offer"}
     spec = e.w.spec_by_code[code]
-    structural = float(spec["mzfw_kg"]) - float(spec["oew_kg"])
+    structural = float(spec["max_cargo_weight_kg"])
     cause = limit_cause(e, code, leg.o, leg.d)
     could = sum(j["weight_kg"] for j in _best_load(offered, structural, e.p["market"].get("split"))) if cause else 0
     if cause and could > leg.payload_kg + 1:

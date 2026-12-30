@@ -20,7 +20,7 @@ number in `n`, and the texts on the page are filled in from it.
 | Seat belt sign | 2 points, once proven per aircraft | not listed | Logged only | not listed | not listed |
 | Time acceleration | Allowed above 3,000 ft | Airline choice: banned, or less revenue | not listed | not listed | Banned |
 | Departure on time | Not scored: company time | ±15 min | not listed | 10 min preparation | Simulator time matches the booking |
-| Fuel | 30 min and 90 % of planned reserve; within 5 % of plan | 25 min and 90 % of planned reserve | not listed | not listed | Company minimum, checked against the plan |
+| Fuel | 30 min and 90 % of planned reserve; up to 5 % over plan, less is fine | 25 min and 90 % of planned reserve | not listed | not listed | Company minimum, checked against the plan |
 | Go-around | Clears the abandoned approach | Same | Counted | not listed | Required when unstable |
 
 Sources: [Newsky](https://wiki.newsky.app/en/flight/rating-system),
@@ -49,8 +49,8 @@ gear and flaps, reduced thrust, idle reverse, one-engine taxi, little APU use
 EASA gives events, not limits: each airline sets its own. **The limits in the
 rules file are NWC starting values.**
 
-**Experimental checks** collect data without points (20 so far, 14 of them from
-today's recordings). Measured on the two real flights:
+**Experimental checks** collect data without points (16 left, 10 of them from
+today's recordings; four moved into the score on 2026-12-30, see below). Measured on the two real flights:
 
 | Check | Starting limit | VHHH-WSSS 777F | ENGM-EKCH 737 |
 |---|---|---|---|
@@ -81,8 +81,28 @@ the pedals. Figures are from forums: [737](https://www.pprune.org/tech-log/61575
 [777](https://forum.pmdg.com/forum/main-forum/pmdg-777-forum/117982-pmdg777-autobrake-is-a-bit-weak-after-the-update%EF%BC%9F),
 [MD-11](https://www.airliners.net/forum/viewtopic.php?t=1475865). An
 [incident report](https://avherald.com/h?article=4d8300ac) says the MD-11 rates
-were raised in the early 2000s. If braking moves into the score it is worth 2
-points, taken from the engine rule (3 to 1).
+were raised in the early 2000s.
+
+**Version 0.5 (2026-12-30), after seven recorded flights:**
+
+- Using less fuel or time than planned gives full points. Only going over costs
+  points. Landing with too little fuel is still caught by the reserve rule.
+- Four checks that worked on all seven flights (737, 777F, RJ100; the MD-11 hasn't
+  flown yet) now count. The total stays 100:
+
+| Now scored | Points | Taken from | Outside the limit so far |
+|---|---|---|---|
+| Braking | 2 | Look after the engines, 3 to 1 | 1 of 7 (0.55 g, Singapore) |
+| Taxi speed in tight turns | 1 | Taxi speed, 3 to 2 | 2 of 7 (16 and 21 kt) |
+| Smooth descent | 1 | Time, 2 to 1 | 0 of 7 |
+| No height loss after take-off | 1 | Landing lights, 2 to 1 | 0 of 7 |
+
+- Not yet: rotation (3.7 and 3.8°/s on two good take-offs), 50 ft to touchdown (3 of
+  7 over 8 s, all soft landings) and early gear and flaps (1,223 ft on the RJ100 is
+  fine under the approach rule) need better limits. Descent rate near the ground
+  would punish the same mistake as the approach rule. Flaps up has one flight at
+  5,603 ft. Tail clearance and flap speeds need limits per type.
+- Wind, rejected take-offs and one-engine taxi stay as notes: they are not faults.
 
 **Weak spot:** no manufacturer text was found for the 3-minute engine rule. A
 forum quote of the 737 manual says at least 2 minutes before take-off. 3 minutes

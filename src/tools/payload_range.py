@@ -87,7 +87,8 @@ def payload_limit(ac: dict, distance_nm: float,
     short-runway airports — see takeoff_performance.py); they cap MTOW / MLW.
     The range factor is still calibrated on the certified weights.
 
-    Returns (payload kg, the limit that binds): "structural" (MZFW), "takeoff"
+    Returns (payload kg, the limit that binds): "structural" (MZFW,
+    or max_cargo_weight_kg where the aircraft can't load that much), "takeoff"
     (MTOW for this distance), "tank", "landing" (MLW, reserve still on board),
     "airport_takeoff" or "airport_landing" (an airport limit below MTOW/MLW)."""
     k = range_factor(ac)
@@ -123,7 +124,10 @@ def payload_limit(ac: dict, distance_nm: float,
     res = _reserve_kg(burn)
     zfw, why = min(max_zfw(CONTINGENCY, res), max_zfw(0.0, res + burn * CONTINGENCY_MIN_HRS),
                    key=lambda x: x[0])
-    return max(0, int(zfw - oew)), why
+    payload, load_max = max(0, int(zfw - oew)), ac.get("max_cargo_weight_kg")
+    if load_max and payload > load_max:              # the aircraft holds less than its weights allow
+        return int(load_max), "structural"
+    return payload, why
 
 
 def curve_points(ac: dict) -> Optional[dict]:
@@ -131,7 +135,7 @@ def curve_points(ac: dict) -> Optional[dict]:
     k = range_factor(ac)
     if k is None:
         return None
-    full = int(float(ac["mzfw_kg"]) - float(ac["oew_kg"]))
+    full = payload_at(ac, 0)
     pts = {"max_payload_kg": full, "max_payload_range_nm": int(ac["range_nm"])}
     cap = ac.get("fuel_capacity_kg")
     lo, hi = float(ac["range_nm"]), 20000.0
