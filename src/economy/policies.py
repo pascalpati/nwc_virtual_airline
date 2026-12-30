@@ -55,7 +55,7 @@ def _cargo_options(e: Economy, af, max_legs: int, allow_ferry: bool,
             continue
         opts.append(Mission(af, [l1]))
         if max_legs >= 2:
-            taken = {j["job_id"] for j in l1.jobs}
+            taken = l1.jobs
             for d2 in w.routes_from.get(d, []):
                 if w.allowed(af.code, d, d2):
                     l2 = e.fill_leg(af.code, d, d2, taken)
@@ -71,7 +71,7 @@ def _cargo_options(e: Economy, af, max_legs: int, allow_ferry: bool,
                     if l.payload_kg > 0:
                         opts.append(Mission(af, [Leg(here, x), l]))
                         if ferry_cargo_legs >= 2:
-                            taken = {j["job_id"] for j in l.jobs}
+                            taken = l.jobs
                             for d2 in w.routes_from.get(d, []):
                                 if w.allowed(af.code, d, d2):
                                     l2 = e.fill_leg(af.code, d, d2, taken)

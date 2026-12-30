@@ -79,14 +79,13 @@ How to play a session:
 On the cloud board, SimBrief plans need the board's own Navigraph login:
 **Sign in to Navigraph** appears there until it has one (infra/gcp/README.md, 4a).
 
-**Plan in SimBrief** (on an opened mission) plans every leg with the
-aircraft's SimBrief profile, NWC callsign and the board's cargo in kg
-(0 passengers; ferry legs empty):
-- with a Navigraph login in `.env` (`NAVIGRAPH_*`, set up once with
-  `python scripts/_navigraph_device_auth.py`) SimBrief generates the plans
-  and the board links each briefing;
-- without one, e.g. on the cloud board, it links SimBrief's dispatch form,
-  pre-filled: check it and press **Generate** while signed in to SimBrief.
+**Plan leg N in SimBrief** appears once a mission is accepted. It plans the
+next leg only, with the aircraft's SimBrief profile, NWC callsign and the
+board's cargo in kg (0 passengers; ferry legs empty). Plan each leg shortly
+before flying it: a plan must be under 24 hours old at release. This needs a
+Navigraph login (locally `NAVIGRAPH_*` in `.env`, set up once with
+`python scripts/_navigraph_device_auth.py`). If SimBrief can't make the plan,
+the board links its pre-filled form, and you then let the board read the plan.
 Weight rules (raw kg under KGS, `pax=0`, `manualpayload`) are documented in
 `src/integrations/simbrief_client.py`.
 

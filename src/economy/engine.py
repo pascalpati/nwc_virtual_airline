@@ -160,8 +160,8 @@ class World:
 
 # ── Company state and day loop ────────────────────────────────────────────────
 
-def _best_load(jobs: list[dict], cap: float) -> list[dict]:
-    """The jobs that pay most together without exceeding cap kg (jobs are not split)."""
+def _best_whole(jobs: list[dict], cap: float) -> list[dict]:
+    """The jobs that pay most together without exceeding cap kg, none of them split."""
     jobs = [j for j in jobs if j["weight_kg"] <= cap]
     if len(jobs) <= 12:
         best, best_rev = [], 0.0
@@ -180,6 +180,99 @@ def _best_load(jobs: list[dict], cap: float) -> list[dict]:
             out.append(j)
             w += j["weight_kg"]
     return out
+
+
+# Splitting (economy.json market.split): a shipment may be spread over several
+# flights, except types that travel whole. The piece keeps the shipment's job_id
+# and remembers its full weight (whole_kg). A rush shipment earns its premium
+# only when all of it goes on one flight; its pieces pay the normal rate.
+RUSH_JITTER = 2.0                                # surge jobs pay 2-3x; ordinary ones stay below
+
+
+def is_rush(job: dict) -> bool:
+    return job.get("rate_jitter", 1.0) >= RUSH_JITTER
+
+
+def split_job(job: dict, kg: float) -> tuple[dict, dict]:
+    """(piece of kg, what is left) of a shipment."""
+    per_kg = job["revenue_usd"] / job["weight_kg"] / (job["rate_jitter"] if is_rush(job) else 1.0)
+    whole = dict(job, whole_kg=job.get("whole_kg", job["weight_kg"]))
+    if is_rush(job):
+        whole.update(rate_jitter=1.0, was_rush=True)
+
+    def piece(w: float) -> dict:
+        out = dict(whole, weight_kg=w, revenue_usd=per_kg * w)
+        if job.get("volume_m3"):
+            out["volume_m3"] = round(job["volume_m3"] * w / job["weight_kg"], 2)
+        return out
+    return piece(kg), piece(job["weight_kg"] - kg)
+
+
+def job_share(job: dict) -> float:
+    """1 for a whole shipment, the fraction delivered for a piece of one."""
+    return job["weight_kg"] / job.get("whole_kg", job["weight_kg"])
+
+
+def remove_jobs(market: list[dict], loaded: list[dict]) -> list[dict]:
+    """The market without the loaded jobs; what is left of a split one stays."""
+    out = list(market)
+    for x in loaded:
+        i = next((i for i, j in enumerate(out) if j["job_id"] == x["job_id"]), None)
+        if i is None:
+            continue
+        j = out.pop(i)
+        if j["weight_kg"] - x["weight_kg"] >= 1:
+            out.insert(i, split_job(j, x["weight_kg"])[1])
+    return out
+
+
+def return_job(market: list[dict], job: dict) -> None:
+    """Put a job back on the market, joined with the rest of its shipment if that is still there."""
+    j = next((j for j in market if j["job_id"] == job["job_id"]), None)
+    if j is None:
+        market.append(job)
+        return
+    for k in ("weight_kg", "revenue_usd", "volume_m3"):
+        if k in j and k in job:
+            j[k] += job[k]
+    j["expire_day"] = max(j["expire_day"], job["expire_day"])
+
+
+def _best_load(jobs: list[dict], cap: float, split: Optional[dict] = None) -> list[dict]:
+    """The load that pays most within cap kg. split: economy.json market.split
+    (None: shipments travel whole)."""
+    if sum(j["weight_kg"] for j in jobs) <= cap:
+        return list(jobs)
+    best = _best_whole(jobs, cap)
+    if not split:
+        return best
+    best_rev = sum(j["revenue_usd"] for j in best)
+    least = split["min_piece_kg"]
+    rate = lambda j: j["revenue_usd"] / max(j["weight_kg"], 1)
+    can_split = [j for j in jobs if j["cargo_type"] not in split["whole_types"]]
+    # outsize and rush loads are tried whole, in every combination; the rest of
+    # the room is filled best rate first, cutting shipments where needed
+    whole = sorted((j for j in jobs if j["weight_kg"] <= cap and (is_rush(j) or j["cargo_type"] in split["whole_types"])),
+                   key=rate, reverse=True)[:8]
+    for mask in range(1 << len(whole)):
+        load = [j for i, j in enumerate(whole) if mask >> i & 1]
+        room = cap - sum(j["weight_kg"] for j in load)
+        if room < 0:
+            continue
+        rest = [(split_job(j, j["weight_kg"])[0] if is_rush(j) else j, j) for j in can_split if not any(j is x for x in load)]
+        for normal, j in sorted(rest, key=lambda t: rate(t[0]), reverse=True):
+            if j["weight_kg"] <= room:
+                load.append(j)
+                room -= j["weight_kg"]
+                continue
+            kg = math.floor(min(room, j["weight_kg"] - least))   # no crumbs, on board or left behind
+            if kg >= least:
+                load.append(split_job(j, kg)[0])
+                room -= kg
+        rev = sum(j["revenue_usd"] for j in load)
+        if rev > best_rev + 0.01:
+            best, best_rev = load, rev
+    return best
 
 
 class Economy:
@@ -401,13 +494,13 @@ class Economy:
     def available(self) -> list[Airframe]:
         return [a for a in self.airframes if a.available_day <= self.day]
 
-    def fill_leg(self, code: str, o: str, d: str, taken: set) -> Leg:
-        """Load the combination of jobs that pays most within the capacity
-        (exact for up to 12 jobs, else best revenue per kg first)."""
+    def fill_leg(self, code: str, o: str, d: str, taken=()) -> Leg:
+        """Load the cargo that pays most within the capacity. taken: jobs already
+        loaded on earlier legs of the same mission."""
         cap, _ = self.w.capacity(code, o, d, self.today)
         leg = Leg(o, d)
-        jobs = [j for j in self.jobs.get((o, d), []) if j["job_id"] not in taken]
-        for j in _best_load(jobs, cap):
+        jobs = remove_jobs(self.jobs.get((o, d), []), taken)
+        for j in _best_load(jobs, cap, self.p["market"].get("split")):
             leg.jobs.append(j)
             leg.payload_kg += j["weight_kg"]
             leg.revenue += j["revenue_usd"]
@@ -465,11 +558,11 @@ class Economy:
         self._book("insurance", -res.insurance)
         self.receivables.append((self.day + self.p["company"]["receivable_days"], res.revenue, res.commission))
         for leg in m.legs:
-            ids = {j["job_id"] for j in leg.jobs}
-            if ids:
-                self.jobs[(leg.o, leg.d)] = [j for j in self.jobs[(leg.o, leg.d)] if j["job_id"] not in ids]
-            self.counts["jobs"] += len(ids)
-            self.reputation += self.p["reputation"]["per_job_delivered"] * len(ids)
+            if leg.jobs:
+                self.jobs[(leg.o, leg.d)] = remove_jobs(self.jobs[(leg.o, leg.d)], leg.jobs)
+            n = sum(map(job_share, leg.jobs))
+            self.counts["jobs"] += n
+            self.reputation += self.p["reputation"]["per_job_delivered"] * n
             self.counts["legs"] += 1
             self.counts["ferry_legs"] += leg.payload_kg == 0 and not m.charter
         if m.charter:
@@ -522,7 +615,7 @@ class Economy:
             self._book("insurance", -res.insurance)
         if revenue:
             self.receivables.append((self.day + self.p["company"]["receivable_days"], revenue, res.commission))
-        n = len(leg.jobs)
+        n = sum(map(job_share, leg.jobs))        # a piece counts for its share of the shipment
         self.counts["jobs"] += n
         self.reputation += self.p["reputation"]["per_job_delivered"] * n
         self.counts["legs"] += 1

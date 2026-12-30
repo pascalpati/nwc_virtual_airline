@@ -21,7 +21,9 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from src.economy.engine import ROOT, Economy, Leg, Mission, Result, World, load_params
+from src.economy.engine import (
+    ROOT, Economy, Leg, Mission, Result, World, load_params, remove_jobs, return_job,
+)
 
 SAVE_DIR = ROOT / "data" / "company"
 SAVE_FILE = SAVE_DIR / "nwc_company.json"
@@ -242,9 +244,8 @@ class Company:
             raise ValueError("not enough cash and credit for the hire and costs")
         e, legs = self.e, []
         for i, leg in enumerate(m.legs):
-            ids = {j["job_id"] for j in leg.jobs}
-            if ids:                                # off the market: nobody else takes it
-                e.jobs[(leg.o, leg.d)] = [j for j in e.jobs.get((leg.o, leg.d), []) if j["job_id"] not in ids]
+            if leg.jobs:                           # off the market: nobody else takes it
+                e.jobs[(leg.o, leg.d)] = remove_jobs(e.jobs.get((leg.o, leg.d), []), leg.jobs)
             revenue = (m.charter["price"] if i == len(m.legs) - 1 else 0.0) if m.charter else leg.revenue * e.market
             legs.append({"o": leg.o, "d": leg.d, "jobs": leg.jobs, "payload_kg": leg.payload_kg,
                          "revenue_usd": revenue, "flown_day": None, "profit": None})
@@ -424,7 +425,7 @@ class Company:
         for x in ms["legs"]:
             if x["flown_day"] is None:
                 for j in x["jobs"]:
-                    e.jobs.setdefault((x["o"], x["d"]), []).append(dict(j, expire_day=max(j["expire_day"], e.day)))
+                    return_job(e.jobs.setdefault((x["o"], x["d"]), []), dict(j, expire_day=max(j["expire_day"], e.day)))
         if ms["block_hours"]:
             e.finish_mission(af, ms["block_hours"])
         e.reputation += e.p["reputation"]["per_empty_session"]

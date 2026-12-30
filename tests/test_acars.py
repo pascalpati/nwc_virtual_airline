@@ -856,5 +856,103 @@ class EndToEnd(Board):
             time.sleep(0.1)
 
 
+class Splitting(unittest.TestCase):
+    """Shipments spread over several flights (economy.json market.split)."""
+
+    def setUp(self):
+        from src.economy.engine import Economy, World, load_params
+        self.e = Economy(load_params(), World(), 3)
+        self.e.start_day()
+        self.af = next(a for a in self.e.airframes if a.code == "B738F")
+        self.af.location, self.af.available_day = "EDDP", 0
+        self.cap = self.e.w.capacity("B738F", "EDDP", "LIRF", self.e.today)[0]
+
+    def offer(self, *jobs):
+        self.e.jobs[("EDDP", "LIRF")] = [
+            {"job_id": str(i), "cargo_type": t, "weight_kg": kg, "volume_m3": kg / 200, "revenue_usd": usd,
+             "rate_jitter": x, "expire_day": self.e.day + 1} for i, (t, kg, usd, x) in enumerate(jobs)]
+
+    def fill(self, taken=()):
+        return self.e.fill_leg("B738F", "EDDP", "LIRF", taken)
+
+    def market(self):
+        return self.e.jobs[("EDDP", "LIRF")]
+
+    def test_fills_the_aircraft_and_leaves_the_rest(self):
+        from src.economy.engine import remove_jobs
+        self.offer(("general_freight", 15000, 15000, 1), ("general_freight", 12000, 13000, 1))
+        leg = self.fill()
+        self.assertAlmostEqual(leg.payload_kg, self.cap, delta=1)
+        left = remove_jobs(self.market(), leg.jobs)
+        self.assertAlmostEqual(leg.payload_kg + sum(j["weight_kg"] for j in left), 27000, places=3)
+        self.assertAlmostEqual(leg.revenue + sum(j["revenue_usd"] for j in left), 28000, places=3)
+        again = self.fill(leg.jobs)                # a later leg of the same trip gets the rest
+        self.assertAlmostEqual(again.payload_kg, 27000 - leg.payload_kg, places=3)
+
+    def test_outsize_travels_whole(self):
+        self.offer(("outsize_heavy", 30000, 90000, 1))
+        self.assertEqual(self.fill().payload_kg, 0)
+
+    def test_rush_premium_only_when_not_split(self):
+        self.offer(("automotive_parts", 36000, 108000, 3))
+        leg = self.fill()
+        self.assertAlmostEqual(leg.revenue / leg.payload_kg, 1.0)
+        self.offer(("automotive_parts", 20000, 60000, 3), ("general_freight", 20000, 20000, 1))
+        leg = self.fill()
+        self.assertAlmostEqual(leg.revenue, 60000 + (leg.payload_kg - 20000), delta=1)
+
+    def test_no_crumbs(self):
+        self.offer(("general_freight", self.cap + 200, 30000, 1))
+        self.assertGreaterEqual(self.cap + 200 - self.fill().payload_kg, 1000)
+
+    def test_never_worse_than_whole_shipments(self):
+        import random
+        from src.economy.engine import _best_load, _best_whole
+        r, split = random.Random(1), self.e.p["market"]["split"]
+        for _ in range(200):
+            self.offer(*[(r.choice(["general_freight", "outsize_heavy", "automotive_parts"]), kg, kg * r.uniform(.5, 5),
+                          r.choice([1, 1, 2.5])) for kg in (r.uniform(500, 40000) for _ in range(r.randint(1, 7)))])
+            new = _best_load(self.market(), self.cap, split)
+            self.assertLessEqual(sum(j["weight_kg"] for j in new), self.cap + 0.01)
+            self.assertGreaterEqual(sum(j["revenue_usd"] for j in new) + 0.02,
+                                    sum(j["revenue_usd"] for j in _best_whole(self.market(), self.cap)))
+
+    def test_accept_save_abandon(self):
+        import tempfile
+        from src.economy.dispatch import custom_mission
+        from src.economy.state import Company
+        self.offer(("general_freight", 15000, 30000, 1), ("general_freight", 12000, 13000, 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            co = Company(self.e, True, path)
+            m, d, err = custom_mission(self.e, self.af.name, ["LIRF"])
+            self.assertEqual(err, "")
+            self.assertIn("4.8 t left behind: max 22.2 t", d["legs"][0]["note"])
+            co.accept(m)
+            self.assertAlmostEqual(sum(j["weight_kg"] for j in self.market()), 27000 - m.legs[0].payload_kg, places=3)
+            co = Company.load(path)                # the saved company keeps the pieces
+            co.abandon()
+            jobs = co.e.jobs[("EDDP", "LIRF")]
+            self.assertEqual(len(jobs), 2)         # joined again, not duplicated
+            self.assertAlmostEqual(sum(j["weight_kg"] for j in jobs), 27000, places=3)
+            self.assertAlmostEqual(sum(j["revenue_usd"] for j in jobs), 43000, places=3)
+
+    def test_same_route_twice_in_one_trip(self):
+        from src.economy.dispatch import custom_mission
+        self.offer(("general_freight", 15000, 30000, 1), ("general_freight", 12000, 13000, 1))
+        m, d, err = custom_mission(self.e, self.af.name, ["LIRF", "EDDP", "LIRF"])
+        self.assertEqual(err, "")
+        first, last = d["legs"][0], d["legs"][2]
+        self.assertEqual(first["left_kg"], last["payload_kg"])
+        self.assertEqual((last["left_kg"], last["note_kind"]), (0, "all"))
+
+    def test_pieces_count_once(self):
+        from src.economy.engine import job_share, split_job
+        a, b = split_job({"job_id": "1", "weight_kg": 10000, "revenue_usd": 1}, 4000)
+        self.assertAlmostEqual(job_share(a) + job_share(b), 1)
+        c, d = split_job(b, 2000)
+        self.assertAlmostEqual(job_share(a) + job_share(c) + job_share(d), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from src.economy.engine import Economy, Leg, Mission, Result, _best_load
+from src.economy.engine import Economy, Leg, Mission, Result, _best_load, remove_jobs
 from src.economy.policies import (
     PLAN_AHEAD_DISCOUNT, _best_single_leg_profit, _cargo_options, _charter_options,
 )
@@ -46,13 +46,13 @@ def limit_cause(e: Economy, code: str, o: str, d: str) -> str:
     return ""
 
 
-def _cargo_note(e: Economy, code: str, leg: Leg, cap: float) -> dict:
+def _cargo_note(e: Economy, code: str, leg: Leg, cap: float, taken=()) -> dict:
     """What a cargo leg leaves on the ground, and why:
     kind "all"   — everything on offer on the route is loaded
          "limit" — the leg's payload limit (below the aircraft's structural
                    maximum) left cargo behind that would otherwise fit
-         "fit"   — the rest doesn't fit with what is loaded"""
-    offered = e.jobs.get((leg.o, leg.d), [])
+         "fit"   — the aircraft is full, or the rest travels whole and doesn't fit"""
+    offered = remove_jobs(e.jobs.get((leg.o, leg.d), []), taken)     # without what earlier legs carry
     offered_kg = sum(j["weight_kg"] for j in offered)
     left = max(0.0, offered_kg - leg.payload_kg)
     out = {"offered_kg": round(offered_kg), "left_kg": round(left)}
@@ -62,29 +62,36 @@ def _cargo_note(e: Economy, code: str, leg: Leg, cap: float) -> dict:
     spec = e.w.spec_by_code[code]
     structural = float(spec["mzfw_kg"]) - float(spec["oew_kg"])
     cause = limit_cause(e, code, leg.o, leg.d)
-    could = sum(j["weight_kg"] for j in _best_load(offered, structural)) if cause else 0
+    could = sum(j["weight_kg"] for j in _best_load(offered, structural, e.p["market"].get("split"))) if cause else 0
     if cause and could > leg.payload_kg + 1:
         return {**out, "note_kind": "limit",
                 "note": f"{left / 1000:.1f} t left behind: max {cap / 1000:.1f} t here, {cause}",
                 "tag": f"{left / 1000:.1f} t left ({cause.split(' at ')[0].split(' (')[0]})"}
+    why = "the aircraft is full" if cap - leg.payload_kg < e.p["market"].get("split", {}).get("min_piece_kg", 0) else \
+          "it won't fit with the rest"
     return {**out, "note_kind": "fit",
-            "note": f"{left / 1000:.1f} t left behind: won't fit with the rest (max {cap / 1000:.1f} t"
+            "note": f"{left / 1000:.1f} t left behind: {why} (max {cap / 1000:.1f} t"
                     + (f", {cause.split(' (')[0]}" if cause else "") + ")",
             "tag": f"{left / 1000:.1f} t left"}
 
 
-def _leg_dict(e: Economy, code: str, leg: Leg, charter: Optional[dict]) -> dict:
+def _piece(j: dict) -> dict:
+    """For a piece of a split shipment: the full weight, and whether it lost its rush premium."""
+    return {"whole_kg": round(j["whole_kg"]), "was_rush": bool(j.get("was_rush"))} if "whole_kg" in j else {}
+
+
+def _leg_dict(e: Economy, code: str, leg: Leg, charter: Optional[dict], taken=()) -> dict:
     s = e.w.leg_static(code, leg.o, leg.d)
     cap, _ = e.w.capacity(code, leg.o, leg.d, e.today)
     jobs = [{"cargo_type": j["cargo_type"], "weight_kg": j["weight_kg"],
-             "revenue_usd": round(j["revenue_usd"] * e.market), "expire_day": j["expire_day"]}
-            for j in leg.jobs]
+             "revenue_usd": round(j["revenue_usd"] * e.market), "expire_day": j["expire_day"],
+             **_piece(j)} for j in leg.jobs]
     return {"o": leg.o, "d": leg.d, "nm": round(s["nm"]), "block_hours": round(s["bh"], 2),
             "payload_kg": round(leg.payload_kg), "capacity_kg": round(cap),
             "load_pct": round(100 * leg.payload_kg / cap) if cap else 0,
             "revenue_usd": round(leg.revenue * e.market), "jobs": jobs,
             "kind": "charter" if charter and leg.payload_kg > 0 else ("cargo" if leg.payload_kg > 0 else "ferry"),
-            **(_cargo_note(e, code, leg, cap) if leg.payload_kg > 0 and not charter else {})}
+            **(_cargo_note(e, code, leg, cap, taken) if leg.payload_kg > 0 and not charter else {})}
 
 
 def mission_dict(e: Economy, m: Mission, res: Result, outlook: float = 0.0) -> dict:
@@ -98,7 +105,9 @@ def mission_dict(e: Economy, m: Mission, res: Result, outlook: float = 0.0) -> d
         "charter": ({"contract_id": m.charter["contract_id"], "customer": m.charter["customer"],
                      "price": m.charter["price"], "expire_day": m.charter["expire_day"]}
                     if m.charter else None),
-        "legs": [_leg_dict(e, af.code, l, m.charter) for l in m.legs],
+        "legs": [_leg_dict(e, af.code, l, m.charter,
+                           [j for p in m.legs[:i] if (p.o, p.d) == (l.o, l.d) for j in p.jobs])
+                 for i, l in enumerate(m.legs)],
         "route": " → ".join([m.legs[0].o] + [l.d for l in m.legs]),
         "revenue": round(res.revenue), "hire": round(res.hire), "fuel": round(res.fuel),
         "fees": round(res.fees), "insurance": round(res.insurance), "commission": round(res.commission),
@@ -207,7 +216,7 @@ def custom_mission(e: Economy, airframe: str, dests: list[str]) -> tuple[Optiona
         return None, None, "choose at least one destination"
     if len(dests) > e.p["session"]["max_legs"]:
         return None, None, f"a mission has at most {e.p['session']['max_legs']} legs, positioning included"
-    legs, here, taken = [], af.location, set()
+    legs, here, taken = [], af.location, []
     for d in dests:
         if d not in e.w.airports:
             return None, None, f"unknown airport {d}"
@@ -215,7 +224,7 @@ def custom_mission(e: Economy, airframe: str, dests: list[str]) -> tuple[Optiona
             return None, None, f"leg {here} → {d} goes nowhere"
         if e.w.allowed(af.code, here, d):
             leg = e.fill_leg(af.code, here, d, taken)
-            taken |= {j["job_id"] for j in leg.jobs}
+            taken += leg.jobs
         else:
             leg = Leg(here, d)                    # not scheduled for this type: positioning only
         legs.append(leg)
@@ -245,7 +254,7 @@ def mission_view(co) -> Optional[dict]:
         s = e.w.leg_static(af.code, x["o"], x["d"])
         legs.append({"o": x["o"], "d": x["d"], "nm": round(e.w.nm(x["o"], x["d"])), "block_hours": round(s["bh"], 2),
                      "payload_kg": round(x["payload_kg"]), "revenue_usd": round(x["revenue_usd"]),
-                     "jobs": [{"cargo_type": j["cargo_type"], "weight_kg": j["weight_kg"]} for j in x["jobs"]],
+                     "jobs": [{"cargo_type": j["cargo_type"], "weight_kg": j["weight_kg"], **_piece(j)} for j in x["jobs"]],
                      "kind": "charter" if ms["charter"] and x["payload_kg"] > 0 else ("cargo" if x["payload_kg"] > 0 else "ferry"),
                      "flown_day": x["flown_day"], "profit": x["profit"], "next": i == nxt})
     sess = ms["session"] if ms["session"]["day"] == e.day else {"legs": [], "block_hours": 0.0}

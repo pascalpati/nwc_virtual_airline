@@ -378,6 +378,14 @@ aircraft flew about half full and short-notice hire could not pay. Changes:
   → 70 %).
 - **Best load:** a leg loads the combination of jobs that pays most within
   the payload limit, not the best price per kg first.
+- **Splitting** (`market.split`, added 2026-12-28): a shipment may be spread
+  over several flights in pieces of at least 1 t, as forwarders do; what is
+  left stays on offer until the shipment's own expiry day. Before, about 14 %
+  of shipments were heavier than any aircraft allowed on their route. Outsize
+  cargo always travels whole. A rush shipment (2–3 times the normal rate)
+  keeps its premium only when all of it goes on one flight; split, it pays the
+  normal rate. A piece counts for its share of a delivered shipment in the
+  reputation. Two flights of the same route in one trip can share a shipment.
 - **Overhead** $5,000 → $10,000 a day, to keep the yearly result for
   careful play near 10–17 %. Overhead is not part of any option's profit,
   so it trims the year without turning options red (lowering cargo rates

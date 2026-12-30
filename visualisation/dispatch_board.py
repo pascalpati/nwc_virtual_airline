@@ -28,7 +28,6 @@ sys.path[:0] = [str(ROOT), str(ROOT / "visualisation")]
 from flask import Flask, jsonify, request, send_file  # noqa: E402
 
 from src.economy.dispatch import board, custom_mission, mission_view, remote_runs, session_options  # noqa: E402
-from src.economy.engine import Leg, Mission  # noqa: E402
 from src.economy.engine import World  # noqa: E402
 from src.economy.state import SAVE_FILE, Company  # noqa: E402
 from src.acars import score  # noqa: E402
@@ -117,10 +116,8 @@ def api_custom():
 
 
 # ── SimBrief ────────────────────────────────────────────────────────────────
-# With a Navigraph login the board asks SimBrief to generate each leg's plan
-# and links the briefings. Without one it links SimBrief's dispatch form,
-# pre-filled: press Generate there while signed in to SimBrief. Weights: see
-# the notes in src/integrations/simbrief_client.py (raw kg, pax=0, manualpayload).
+# An accepted mission is planned leg by leg (/api/flight/plan in acars_api.py);
+# that needs a Navigraph login. Weights: see the notes in src/integrations/simbrief_client.py (raw kg, pax=0, manualpayload).
 #
 # The login: locally NAVIGRAPH_* in .env (scripts/_navigraph_device_auth.py).
 # On Google Cloud (NWC_NAVIGRAPH_STORE=secretmanager) the board has its own
@@ -242,45 +239,6 @@ def _simbrief_legs(m) -> list[dict]:
         out.append({"o": leg.o, "d": leg.d, "cargo_kg": int(round(leg.payload_kg)),
                     "sb": sb, "ids": ids})
     return out
-
-
-@app.post("/api/simbrief")
-def api_simbrief():
-    from src.integrations.simbrief_client import dispatch_url_for, generate_plan_for
-    body = request.get_json(force=True)
-    with LOCK:                                   # read the mission, then let go:
-        if body.get("active"):                   # SimBrief can take a while
-            ms = co().mission
-            if not ms:
-                return _error("no accepted mission")
-            af = next(a for a in co().e.airframes if a.name == ms["airframe"])
-            m = Mission(af, [Leg(x["o"], x["d"], x["jobs"], x["payload_kg"])
-                             for x in ms["legs"] if x["flown_day"] is None])
-        else:
-            m = STATE["options"].get(body.get("id", ""))
-        if m is None:
-            return _error("this option is out of date; refresh the options")
-        try:
-            legs = _simbrief_legs(m)
-        except ValueError as ex:
-            return _error(str(ex))
-
-    auth = None if body.get("mode") == "form" else _navigraph_auth()
-    mode, note, out = ("generated" if auth else "form"), "", []
-    for leg in legs:
-        common = {"o": leg["o"], "d": leg["d"], "cargo_kg": leg["cargo_kg"],
-                  "callsign": leg["ids"]["callsign"], "static_id": leg["ids"]["static_id"]}
-        if mode == "generated":
-            try:
-                url, _ = generate_plan_for(leg["o"], leg["d"], leg["sb"], leg["ids"], leg["cargo_kg"], auth)
-                out.append({**common, "url": url, "mode": "generated"})
-                continue
-            except Exception as ex:              # fall back to the form for this and later legs
-                _navigraph_lost(ex)
-                mode, note = "form", f"SimBrief generate failed ({ex}); use the pre-filled forms instead."
-        url, _ = dispatch_url_for(leg["o"], leg["d"], leg["sb"], leg["ids"], leg["cargo_kg"])
-        out.append({**common, "url": url, "mode": "form"})
-    return jsonify({"airframe": m.airframe.name, "legs": out, "note": note})
 
 
 @app.post("/api/accept")

@@ -59,6 +59,11 @@
     "generation_fraction_per_day": 0.34,
     "warmup_days": 2,
     "consolidation": 4,
+    "split": {
+      "_note": "Shipments may be spread over several flights in pieces of at least min_piece_kg; whole_types always travel whole. A rush shipment (surge, 2-3 times the normal rate) keeps its premium only when all of it goes on one flight (2026-12-28).",
+      "whole_types": ["outsize_heavy"],
+      "min_piece_kg": 1000
+    },
     "rate_factor": 1.0,
     "index_mean": 1.0,
     "urgent_express": {

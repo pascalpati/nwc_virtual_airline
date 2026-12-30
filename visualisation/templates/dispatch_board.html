@@ -251,9 +251,7 @@ function card(o){
      <tr><td colspan="6" class="muted">Costs ${usd(o.cash_cost)} (hire, fuel, fees, insurance), paid as each leg is flown. Each leg's revenue is paid ${B.company.receivable_days} company days after it lands.</td></tr></table>
     ${o.ferry_profit==null?'':`<div style="margin-top:4px">Same legs flown empty (ferry only): <span class="neg">${usd(o.ferry_profit)}</span>. Carrying the cargo is <span class="${o.cargo_gain>=0?'pos':'neg'}">${usd(o.cargo_gain)}</span> ${o.cargo_gain>=0?'better':'worse'} than ferrying.</div>`}
     <div class="row" style="margin-top:6px"><span class="muted">${(TRIP&&!mine)||away?'':!o.affordable?'Not enough cash and credit.':o.legs.length>1?'Fly the legs now or on later days.':''}</span>
-     <span>${add} ${(TRIP&&!mine)||away?'':`<button onclick="event.stopPropagation();simbrief('${o.id}')">Plan in SimBrief</button>
-     <button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();accept('${o.id}')">Accept</button>`}</span></div>
-    <div class="sb" id="sb-${o.id}" onclick="event.stopPropagation()"></div>
+     <span>${add} ${(TRIP&&!mine)||away?'':`<button class="primary" ${can?'':'disabled'} onclick="event.stopPropagation();accept('${o.id}')">Accept</button>`}</span></div>
    </div></div>`;
 }
 function capTag(o){
@@ -262,7 +260,8 @@ function capTag(o){
   if(lim) return ` · <span class="cap">${lim.tag}</span>`;
   return left>=1000 ? ` · ${(left/1000).toFixed(1)} t left` : left>0 ? ` · ${ls.find(l=>l.left_kg).tag}` : ' · all cargo on offer';
 }
-function summJobs(js){ const c={}; js.forEach(j=>{c[j.cargo_type]=(c[j.cargo_type]||0)+1}); return js.length+' job(s): '+Object.entries(c).map(([k,v])=>`${v}× ${k}`).join(', '); }
+function summJobs(js){ const c={}; js.forEach(j=>{c[j.cargo_type]=(c[j.cargo_type]||0)+1}); return js.length+' job(s): '+Object.entries(c).map(([k,v])=>`${v}× ${k}`).join(', ')
+    + js.filter(j=>j.whole_kg).map(j=>` · ${(j.weight_kg/1000).toFixed(1)} t of a ${(j.whole_kg/1000).toFixed(1)} t ${j.cargo_type} shipment${j.was_rush?', at the normal rate because it is split':''}`).join(''); }
 
 let OPTS={}, ALL=[], FILTER=null;
 function selectOpt(id){
@@ -432,19 +431,6 @@ function render(board){
 const newDay = () => B.company.bankrupt?'The company is bankrupt.':`Day ${B.company.day}: new cargo is in.`;
 async function skipDay(){ if(!confirm('Go to the next day without flying? New cargo arrives, some of today\'s expires, and reputation drops slightly (−0.5).')) return;
   try{ render(await api('/api/skip',{})); toast(newDay()); }catch(e){ toast(e.message); } }
-async function simbrief(id){
-  const box=$('#sb-'+id), n=OPTS[id].legs.length;
-  box.innerHTML=`<span class="muted">Asking SimBrief for ${n} plan(s)… this can take up to a minute per leg.</span>`;
-  try{
-    const r=await api('/api/simbrief',{id});
-    const gen=r.legs.some(l=>l.mode==='generated');
-    box.innerHTML=(r.note?`<div class="neg">${r.note}</div>`:'')
-      + `<div class="muted">${gen?'Plans generated in SimBrief: open each briefing.':'Open each pre-filled SimBrief form, check it and press Generate (signed in to SimBrief).'}</div>`
-      + r.legs.map((l,i)=>`<div>Leg ${i+1} ${l.o}→${l.d} · ${l.cargo_kg?(l.cargo_kg/1000).toFixed(1)+' t cargo':'empty (ferry)'} · ${l.callsign} ·
-          <a href="${l.url}" target="_blank" rel="noopener">${l.mode==='generated'?'briefing':'SimBrief form'} ↗</a></div>`).join('');
-  }catch(e){ box.innerHTML=`<span class="neg">${e.message}</span>`; }
-  navLoad();                                   // a refused login shows the sign-in again
-}
 async function accept(id){
   const o=OPTS[id];
   if(!confirm(`Accept ${o.route} with ${o.airframe}?\nIts cargo is held for you: fly the ${o.legs.length} leg(s) now or on later days.\nExpected profit ${usd(o.profit)}.`)) return;
