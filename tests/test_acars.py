@@ -871,6 +871,32 @@ class EndToEnd(Board):
             time.sleep(0.1)
 
 
+class ShortTrips(unittest.TestCase):
+    """The user's decision of 2026-12-30: a full 737 earns money on a short trip."""
+
+    def test_full_737_with_the_cheapest_common_cargo_pays(self):
+        from src.economy.engine import Economy, Leg, Mission, World, load_params
+        from src.tools.flight_calculator import calculate_revenue
+        w = World()
+        e = Economy(load_params(), w, 1)
+        af = next(a for a in e.airframes if a.code == "B738F")
+        for o, d in (("KLAS", "KSFO"), ("KBOS", "KJFK"), ("LIRF", "LDZA"), ("EKCH", "EDDP")):
+            af.location, af.available_day = o, 0
+            kg = w.capacity("B738F", o, d, e.today)[0]
+            usd = calculate_revenue(kg, w.nm(o, d), "general_freight", 50,
+                                    origin_country=w.airports[o]["country_code"],
+                                    dest_country=w.airports[d]["country_code"])
+            leg = Leg(o, d, [{"job_id": "1", "cargo_type": "general_freight", "weight_kg": kg,
+                              "volume_m3": kg / 200, "revenue_usd": usd}], kg, usd)
+            self.assertGreater(e.evaluate(Mission(af, [leg])).profit, 0, f"{o}-{d}")
+
+    def test_price_rises_with_distance(self):
+        from src.tools.flight_calculator import _tiered_yield
+        for a, b in (("US", "US"), ("DE", "FR"), ("CN", "JP"), ("NZ", "AU"), ("CO", "EC")):
+            y = [_tiered_yield(a, b, km) for km in range(200, 5000, 100)]
+            self.assertEqual(y, sorted(y))
+
+
 class AirportSize(unittest.TestCase):
     """An airport's real yearly tonnage decides how often it has cargo and how much."""
 

@@ -192,6 +192,10 @@ as in real airlines.
   - **Cargo rates** (`src/tools/flight_calculator.py`): Asia to North America
     +24%, Asia to Europe +20%, transatlantic +10%, from October 2026 spot
     rates; into Asia +10% and every other lane +15% are estimates.
+  - **Short trips** within a region: +$0.20 per kg more up to 500 km, fading
+    to nothing at 2,000 km (US and Europe: 0.94 → 1.14 at 500 km, 1.22 → 1.35
+    at 1,000 km). Minimum hire and handling make a full short 737 flight cost
+    about $0.84 per kg, so plain cargo hardly paid before. An estimate.
   - Change the three together: fuel and rates alone make the game too easy,
     hire alone makes widebodies lose money.
 - **The rest of the cargo model stays as it is:** per-kg yields (directional
@@ -356,21 +360,21 @@ no overhead, customers pay after 3 days, $25,000 cash reserve):
 | boom | casual | 0/20 | +$5.61M | +30.0% |
 | boom | planner | 0/20 | +$7.25M | +32.6% |
 
-**Results since 2026-12-30** (hold volume limit, prices from one date, cargo by
-airport size; same method, no bankruptcies in any case):
+**Results since 2026-12-30** (hold volume limit, prices from one date, higher
+short-trip rates, cargo by airport size; same method, no bankruptcies in any case):
 
 | Player | Normal | Slump | Boom |
 |---|---|---|---|
-| smart | +$8.97M, 27.1% | 20.4% | 34.4% |
-| planner | +$6.92M, 29.6% | 20.4% | 35.0% |
-| casual | +$6.32M, 27.5% | 19.5% | 34.5% |
-| smart_1 | +$5.22M, 25.1% | 14.0% | 33.3% |
-| widebody | +$3.86M, 10.6% | −15.5% | 21.0% |
-| favourite | +$3.61M, 28.7% | 19.4% | 37.4% |
-| careless | −$0.36M, −1.9% | −22.7% | 11.5% |
+| smart | +$9.38M, 29.1% | 22.8% | 35.9% |
+| planner | +$6.12M, 30.0% | 22.0% | 35.5% |
+| casual | +$6.76M, 29.4% | 23.4% | 35.8% |
+| smart_1 | +$5.71M, 26.0% | 17.8% | 34.9% |
+| widebody | +$3.20M, 8.8% | −12.4% | 22.7% |
+| favourite | +$4.16M, 33.7% | 21.6% | 40.0% |
+| careless | −$0.17M, −0.9% | −19.2% | 13.2% |
 
-Per day (10 companies × 30 days): 2 or more paying flights on 90% of days,
-none on 2%, best option $56,400 (median).
+Per day (10 companies × 30 days): 2 or more paying flights on 92% of days,
+none on 2%, best option $57,500 (median).
 
 **What the player sees each session** (`visualisation/daily_options.py`,
 5 companies x 30 days): a typical day has 2 profitable runs or charters

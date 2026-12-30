@@ -47,12 +47,15 @@ _COUNTRY_REGION: dict[str, str] = {
 # (Originally set as general-freight yields; scaled by 1/0.85 on 2026-12-18
 # when general_freight moved to 0.85×, so general freight keeps its price.
 # Raised 15% on 2026-12-30, an estimate: world average yields rose about 30%
-# in the year to October 2026, but no rates were found for these lanes.)
+# in the year to October 2026, but no rates were found for these lanes.
+# Short trips within a region raised again the same day: +$0.20 up to 500 km,
+# fading to nothing at 2,000 km. Minimum hire and handling make a full short
+# 737 flight cost about $0.84/kg, which plain cargo hardly covered.)
 _YIELD_ANCHORS: dict[frozenset, list[tuple[float, float]]] = {
-    frozenset({"US",    "US"   }): [(500, 0.94), (1000, 1.22), (2000, 1.55), (3000, 1.83), (4500, 2.02)],
-    frozenset({"EU",    "EU"   }): [(500, 0.94), (1000, 1.22), (2000, 1.43), (3000, 1.62), (3500, 1.76)],
-    frozenset({"ASIA",  "ASIA" }): [(500, 0.87), (1000, 1.10), (2000, 1.36), (3000, 1.55), (5000, 1.76)],
-    frozenset({"NZ_AU", "NZ_AU"}): [(200, 1.48), ( 700, 1.90), (1500, 2.30), (2500, 2.58)],
+    frozenset({"US",    "US"   }): [(500, 1.14), (1000, 1.35), (2000, 1.55), (3000, 1.83), (4500, 2.02)],
+    frozenset({"EU",    "EU"   }): [(500, 1.14), (1000, 1.35), (2000, 1.43), (3000, 1.62), (3500, 1.76)],
+    frozenset({"ASIA",  "ASIA" }): [(500, 1.07), (1000, 1.23), (2000, 1.36), (3000, 1.55), (5000, 1.76)],
+    frozenset({"NZ_AU", "NZ_AU"}): [(200, 1.68), (500, 1.93), (700, 2.07), (1000, 2.18), (1500, 2.37), (2000, 2.44), (2500, 2.58)],
     frozenset({"US",    "EU"   }): [(5500, 2.98), (6500, 3.31), (7500, 3.59), (8500, 3.78)],
     frozenset({"US",    "ASIA" }): [(9000, 2.84), (10500, 3.24), (12000, 3.59), (13500, 3.78)],
     frozenset({"US",    "NZ_AU"}): [(9000, 3.24), (11000, 3.59), (13000, 3.78), (14000, 3.92)],
@@ -78,7 +81,7 @@ _DIRECTIONAL_ANCHORS: dict[tuple[str, str], list[tuple[float, float]]] = {
     ("ASIA", "US"):   [(9000, 5.70), (10500, 6.20), (12000, 6.57), (13500, 6.82)],
     ("US",   "ASIA"): [(9000, 1.32), (10500, 1.43), (12000, 1.54), (13500, 1.65)],
 }
-_DEFAULT_ANCHORS: list[tuple[float, float]] = [(500, 0.94), (5000, 2.02), (15000, 4.06)]
+_DEFAULT_ANCHORS: list[tuple[float, float]] = [(500, 1.14), (1000, 1.19), (2000, 1.30), (5000, 2.02), (15000, 4.06)]
 
 # Legacy constants — kept for backward compatibility with any external callers.
 BASE_YIELD_USD_PER_KG: float          = 2.50
